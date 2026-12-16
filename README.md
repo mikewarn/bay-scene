@@ -1,8 +1,9 @@
 # bay-scene
 
 Station 1 for the Burnout Badge Co. home page hero: three bays side by side. Bay 02's roll-up door opens, you walk
-in between the rigs parked in bays 01 and 03, and the camera settles on the DNR logo on bay 02's ambulance before
-the company logo animation plays over it.
+in between the rigs parked in bays 01 and 03, and bay 02's ambulance lights up as you come through the door (its
+own warning lenses, flashing red and white). The camera settles on its DNR logo, then the far door rolls up and
+the ambulance drives out into the night before the company logo animation plays over it.
 
 - `bay.js`: the three.js (r128) scene. Load it with a plain `<script src>` right after the hero's `</section>`;
   the inline bay door script in the code block then stands down. If this file can't load, the original door runs instead.

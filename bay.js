@@ -12,8 +12,9 @@
   const bay = window.__bbcBay = window.__bbcBay || { p: 0 };
   // the door now also walks you up to the ambulance, so it takes a longer share of the pinned scroll
   // (read by the hero script: DOOR = window.__bbcBayShare, end = window.__bbcBayEnd)
-  window.__bbcBayShare = 1.25;
-  window.__bbcBayEnd = "+=365%";
+  // (and since it now also watches the ambulance drive out the far door, a longer share again)
+  window.__bbcBayShare = 1.6;
+  window.__bbcBayEnd = "+=420%";
 
   const HERE = (document.currentScript && document.currentScript.src) || "https://mikewarn.github.io/bay-scene/bay.js";
   const MODEL_URL = new URL("models/ambulance.glb", HERE).href;
@@ -63,10 +64,10 @@
         s.onload = () => (THREE[name] ? res() : rej(e)); document.head.appendChild(s);
       })));
 
-  let THREE, renderer, scene, camera, door, slats = [], lamps = [], lights = {}, glowR, glowB, drizzle = null, started = 0, reflRT = null, reflMat = null, mist = [], ground = [];
-  // inside the bay: the high-bay lights, the key light on the rear doors, the ambulance's own strobe glows,
+  let THREE, renderer, scene, camera, door, slats = [], lamps = [], drizzle = null, started = 0, reflRT = null, reflMat = null, mist = [], ground = [];
+  // inside the bay: the high-bay lights, the key light on the rear doors, the ambulance's warning lights,
   // and where the camera ends up (filled in once the model has loaded)
-  const inside = { tube: null, haze: null, key: null, glows: [], amb: null, rearZ: -5.5, logo: null, corners: null, D: 15, W: 17.2, CH: 5.2 };
+  const inside = { tube: null, haze: null, key: null, bar: null, amb: null, rearZ: -5.5, logo: null, D: 15, W: 17.2, CH: 5.2 };
 
   /* ---------- painted textures ---------- */
   function fitFont(x, text, weight, size, fam, maxW) {
@@ -374,14 +375,9 @@
       box(0.36, 0.05, 0.06, std({ color: 0x1a1c20, roughness: 0.4, metalness: 0.8 }), b.c + 0.9, 0.5, -0.09);
     });
 
-    // night, wall packs, and the strobes off to each side
+    // night and the wall packs (no emergency lights out here: they're on the ambulance, inside)
     scene.add(new THREE.HemisphereLight(0x2c3a5a, 0x0a0b0d, 0.3));
     const key = new THREE.DirectionalLight(0xaebfe0, 0.2); key.position.set(3, 8, 10); scene.add(key);
-    lights.red = new THREE.PointLight(0xff2a2a, 0, 13, 2); lights.red.position.set(-4.6, 0.9, 3.6); scene.add(lights.red);
-    lights.blue = new THREE.PointLight(0x2f5bff, 0, 13, 2); lights.blue.position.set(4.6, 0.9, 3.6); scene.add(lights.blue);
-    const glow = (c) => new THREE.MeshBasicMaterial({ map: tex(radial([[0, c], [1, "rgba(0,0,0,0)"]])), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0 });
-    glowR = plane(9, 9, glow("rgba(255,40,40,.55)"), -5.5, 0.01, 4.5); glowR.rotation.x = -Math.PI / 2;
-    glowB = plane(9, 9, glow("rgba(60,100,255,.55)"), 5.5, 0.01, 4.5); glowB.rotation.x = -Math.PI / 2;
   }
 
   /* ---------- inside the station ---------- */
@@ -654,9 +650,14 @@
       face(D, WS, LO, s * (HW - 0.005), WS / 2, zc, -s * Math.PI / 2);
       kit.box(0.012, 0.12, D, red, s * (HW - 0.006), WS + 0.06, zc);
     });
-    face(IW, CH, UP, 0, CH / 2, zb, 0);
-    face(IW, WS, LO, 0, WS / 2, zb + 0.005, 0);
-    kit.box(IW, 0.12, 0.012, red, 0, WS + 0.06, zb + 0.006);
+    // the far wall, with an opening behind bay 02's drive-out door (it's the one that goes up)
+    const sw = HW - BW / 2, sxc = (HW + BW / 2) / 2;
+    [-1, 1].forEach((s) => {
+      face(sw, CH, UP, s * sxc, CH / 2, zb, 0);
+      face(sw, WS, LO, s * sxc, WS / 2, zb + 0.005, 0);
+      kit.box(sw, 0.12, 0.012, red, s * sxc, WS + 0.06, zb + 0.006);
+    });
+    face(BW, CH - BH, UP, 0, (CH + BH) / 2, zb, 0);
     // shade where the walls meet the floor
     const aoC = mk(8, 128), ax = aoC.getContext("2d"), ag = ax.createLinearGradient(0, 0, 0, 128);
     ag.addColorStop(0, "rgba(0,0,0,.6)"); ag.addColorStop(1, "rgba(0,0,0,0)"); ax.fillStyle = ag; ax.fillRect(0, 0, 8, 128);
@@ -732,9 +733,14 @@
     const panelM = std({ color: 0x3b3e43, roughness: 0.5, metalness: 0.5 }), lit = new THREE.MeshBasicMaterial({ color: 0xff3030, toneMapped: false }), dimG = std({ color: 0x0f3a1c, roughness: 0.3 });
     const btn = [std({ color: 0x1f9d46, roughness: 0.4 }), std({ color: 0xc0262b, roughness: 0.4 }), std({ color: 0x111111, roughness: 0.4 })];
     const cap = () => new THREE.SphereGeometry(0.12, 20, 8, 0, Math.PI * 2, 0, Math.PI / 2);
+    // bay 02's door, the light under it and its signal are its own, since that door goes up
+    const own = (m, maps) => { const c = m.clone(); (maps || []).forEach((k) => { c[k] = m[k].clone(); c[k].needsUpdate = true; }); return c; };
+    const bd2 = own(bdMat, ["map", "bumpMap", "emissiveMap"]), leak2 = own(leakM), sigR = own(lit), sigG = new THREE.MeshBasicMaterial({ color: 0x0f3a1c, toneMapped: false });
     BAYS.forEach((b) => {
-      plane(BW, BH, bdMat, b.c, BH / 2, zb + 0.1);
-      flat(plane(BW, 0.9, leakM, b.c, 0.008, zb + 0.4));
+      const mine = b.c === 0;
+      const dr = plane(BW, BH, mine ? bd2 : bdMat, b.c, BH / 2, zb + 0.1);
+      flat(plane(BW, 0.9, mine ? leak2 : leakM, b.c, 0.008, zb + 0.4));
+      if (mine) inside.out = { door: dr, mat: bd2, leak: leak2, sigR, sigG, BH, zb };
       [-1, 1].forEach((s) => {
         kit.box(0.14, BH + 0.65, 0.22, steel, b.c + s * (BW / 2 + 0.07), (BH + 0.65) / 2, zb + 0.11);
         kit.cyl(0.12, 1.1, yel, b.c + s * (BW / 2 + 0.22), 0.55, zb + 0.5, 0, 0, 0, 20);
@@ -746,9 +752,34 @@
       kit.box(0.13, 0.26, 0.07, panelM, b.c - 2.55, 1.45, zb + 0.035);
       [1.52, 1.45, 1.38].forEach((y, i) => kit.cyl(0.022, 0.03, btn[i], b.c - 2.55, y, zb + 0.075, Math.PI / 2, 0, 0, 12));
       kit.box(0.16, 0.36, 0.1, dk, b.c + 1.7, BH + 0.35, zb + 0.71);
-      kit.cyl(0.045, 0.02, lit, b.c + 1.7, BH + 0.43, zb + 0.77, Math.PI / 2, 0, 0, 14);
-      kit.cyl(0.045, 0.02, dimG, b.c + 1.7, BH + 0.27, zb + 0.77, Math.PI / 2, 0, 0, 14);
+      kit.cyl(0.045, 0.02, mine ? sigR : lit, b.c + 1.7, BH + 0.43, zb + 0.77, Math.PI / 2, 0, 0, 14);
+      kit.cyl(0.045, 0.02, mine ? sigG : dimG, b.c + 1.7, BH + 0.27, zb + 0.77, Math.PI / 2, 0, 0, 14);
     });
+    // ---- out past bay 02's door: the wet apron behind the station, a streetlight, and across the street the dark
+    // backs of buildings with a few windows lit (only ever seen through the doorway, once the door's up)
+    const apron = flat(plane(16, 28, std({ color: 0x0b0d11, roughness: 0.3, metalness: 0, envMapIntensity: 0.2 }), 0, 0.002, zb - 14));
+    apron.userData.outside = true;
+    const lineY = std({ color: 0x8a7414, roughness: 0.5 });
+    for (let z = zb - 2; z > zb - 27; z -= 3.2) flat(plane(0.12, 1.6, lineY, 0, 0.004, z));
+    kit.cyl(0.07, 6.2, dk, 2.9, 3.1, zb - 8, 0, 0, 0, 10);
+    kit.box(1.2, 0.08, 0.1, dk, 2.35, 6.15, zb - 8);
+    plane(0.5, 0.12, new THREE.MeshBasicMaterial({ color: 0xdbe6ff, toneMapped: false }), 1.95, 6.09, zb - 8).rotation.x = Math.PI / 2;
+    const halo = plane(3.2, 3.2, add({ map: tex(radial([[0, "rgba(200,215,255,.55)"], [1, "rgba(200,215,255,0)"]])), opacity: 0.6 }), 1.95, 5.9, zb - 7.9);
+    const street = new THREE.SpotLight(0xc9d6ff, 0, 22, 0.75, 0.6, 1.4); street.position.set(1.95, 6, zb - 8); street.target.position.set(1.2, 0, zb - 9);
+    scene.add(street, street.target);
+    const bk = mk(1024, 512), bx = bk.getContext("2d");
+    const sky = bx.createLinearGradient(0, 0, 0, 512); sky.addColorStop(0, "#05070d"); sky.addColorStop(0.55, "#141d31"); sky.addColorStop(0.85, "#2a3550"); sky.addColorStop(1, "#1c2436");
+    bx.fillStyle = sky; bx.fillRect(0, 0, 1024, 512);
+    for (let x = 0; x < 1024;) {
+      const w = 90 + rnd() * 160, h = 150 + rnd() * 230; bx.fillStyle = `rgb(${3 + rnd() * 4},${4 + rnd() * 4},${7 + rnd() * 5})`; bx.fillRect(x, 512 - h, w, h);
+      for (let wy = 512 - h + 18; wy < 470; wy += 30) for (let wx = x + 12; wx < x + w - 20; wx += 26) {
+        if (rnd() < 0.16) { bx.fillStyle = rnd() < 0.7 ? "rgba(255,196,120,.85)" : "rgba(170,200,255,.7)"; bx.fillRect(wx, wy, 12, 15); }
+      }
+      x += w + 4;
+    }
+    plane(34, 13, new THREE.MeshBasicMaterial({ map: tex(bk), fog: false, color: 0xb0b8c8 }), 0, 6, zb - 27);
+    inside.out = Object.assign(inside.out || {}, { street, halo });
+
     // the unit status board and its glow (left end of the far wall), the clock (right end), an extinguisher, heaters
     const endX = (HW + S + BW / 2 + 0.14) / 2;
     kit.box(1.16, 0.71, 0.05, dk, -endX, 3.55, zb + 0.03);
@@ -832,13 +863,8 @@
     inside.hemi = scene.children.find((o) => o.isHemisphereLight); inside.moon = scene.children.find((o) => o.isDirectionalLight);
     if (inside.hemi) { inside.hemiOut = inside.hemi.color.clone(); inside.hemiIn = new THREE.Color(0x3a3b3f); }
 
-    // bay 02's light bar: its glow (the red and blue strobes move onto it once you're inside)
-    const sprite = (c) => new THREE.Sprite(new THREE.SpriteMaterial({ map: tex(radial([[0, c], [0.25, c.replace(/[\d.]+\)$/, ".35)")], [1, "rgba(0,0,0,0)"]])), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0, fog: false }));
-    inside.glows = [sprite("rgba(255,50,50,.95)"), sprite("rgba(70,110,255,.95)")];
-    inside.glows.forEach((g) => { g.scale.set(1.3, 1.3, 1); g.visible = false; scene.add(g); });
-    lights.red.userData.p0 = lights.red.position.clone(); lights.blue.userData.p0 = lights.blue.position.clone();
-    // everything in here, so none of it is drawn while the door is shut (the strobe glows look after themselves)
-    inside.objs = scene.children.filter((o) => !before.has(o) && !o.isLight && !inside.glows.includes(o));
+    // everything in here, so none of it is drawn while the door is shut
+    inside.objs = scene.children.filter((o) => !before.has(o) && !o.isLight);
     inside.objs.forEach((o) => { o.userData.inside = true; });
     inside.shown = true;
   }
@@ -888,9 +914,35 @@
     const logo = root.getObjectByName("v2_logo_rear"), body = root.getObjectByName("v2_box") || root;
     const bb = B().setFromObject(body), lb = logo ? B().setFromObject(logo) : null;
     inside.logo = lb ? lb.getCenter(V()) : new THREE.Vector3(0, bb.min.y + (bb.max.y - bb.min.y) * 0.55, bb.max.z);
-    // the light bar's corners, up on the rear of the box
-    inside.corners = [-1, 1].map((s) => new THREE.Vector3(s < 0 ? bb.min.x + 0.18 : bb.max.x - 0.18, bb.max.y - 0.12, bb.max.z + 0.06));
-    inside.glows.forEach((g, i) => { g.position.copy(inside.corners[i]); g.visible = true; });
+    // its warning lights, over the lenses painted on the rear of the box (measured off its texture, as fractions of the
+    // box): the top row is white, red, white, red, white, and each corner stack has a red warning light on top. The
+    // amber and clear lenses under those are its turn and reversing lights, so they stay dark; the little red bars
+    // under the stacks are tail lights, on steady. Each flashes in its own colour, and only once you're inside.
+    const bs = bb.getSize(V()), lz = bb.max.z - 0.263 * (bs.y / 2.695) + 0.008;
+    const lensC = mk(64, 48), lx = lensC.getContext("2d");
+    lx.shadowColor = "#fff"; lx.shadowBlur = 7; lx.fillStyle = "#fff"; lx.fillRect(9, 8, 46, 32);
+    const lensT = new THREE.CanvasTexture(lensC), haloT = new THREE.CanvasTexture(radial([[0, "rgba(255,255,255,1)"], [0.18, "rgba(255,255,255,.5)"], [1, "rgba(255,255,255,0)"]]));
+    const lin = (h) => new THREE.Color(h).convertSRGBToLinear();   // colours are given as on screen
+    // the lens face is painted over with its light (so a red stays red, not blown out to orange), the halo adds to the scene
+    const glowOf = (Kind, map, color, face) => new Kind({ map, color: lin(color), transparent: true, depthWrite: false, blending: face ? THREE.NormalBlending : THREE.AdditiveBlending, opacity: 0, fog: false, toneMapped: false });
+    const WHITE = 0xeef3ff, RED = 0xff2414, group = new THREE.Group(), lenses = [];
+    // [x, y, width, height (fractions of the box), colour, which flash: 0 left reds, 1 right reds, 2 whites, 3 tail]
+    [[0.1347, 0.9249, 0.099, 0.0668, WHITE, 2], [0.3369, 0.9249, 0.099, 0.0668, RED, 0], [0.5, 0.9249, 0.099, 0.0668, WHITE, 2],
+      [0.6631, 0.9249, 0.099, 0.0668, RED, 1], [0.8653, 0.9249, 0.099, 0.0668, WHITE, 2],
+      [0.1041, 0.5519, 0.0825, 0.0557, RED, 0], [0.8959, 0.5519, 0.0825, 0.0557, RED, 1],
+      [0.1041, 0.3432, 0.0576, 0.0167, RED, 3], [0.8959, 0.3432, 0.0576, 0.0167, RED, 3]].forEach(([fx, fy, fw, fh, color, g]) => {
+      const x = bb.min.x + fx * bs.x, y = bb.min.y + fy * bs.y;
+      const lens = new THREE.Mesh(new THREE.PlaneGeometry(fw * bs.x * 1.3, fh * bs.y * 1.3), glowOf(THREE.MeshBasicMaterial, lensT, color, true));
+      lens.position.set(x, y, lz); group.add(lens);
+      let halo = null;
+      if (g < 3) { halo = new THREE.Sprite(glowOf(THREE.SpriteMaterial, haloT, color)); halo.scale.setScalar(fw * bs.x * 3.4); halo.position.set(x, y, lz + 0.05); group.add(halo); }
+      lenses.push({ lens, halo, g });
+    });
+    // and the light they throw: red from whichever side is flashing, white from the middle
+    const ly = bb.min.y + 0.82 * bs.y, red = new THREE.PointLight(lin(RED), 0, 12, 2), white = new THREE.PointLight(lin(0xdfe7ff), 0, 12, 2);
+    red.position.set(bb.min.x + 0.5 * bs.x, ly, lz + 0.6); white.position.set(bb.min.x + 0.5 * bs.x, ly, lz + 0.6); group.add(red, white);
+    group.visible = false; scene.add(group);
+    inside.bar = { group, lenses, red, white, xl: bb.min.x + 0.22 * bs.x, xr: bb.min.x + 0.78 * bs.x, on: false, at: 0 };
     const tag = (o) => { o.userData.inside = true; o.visible = inside.shown; inside.objs.push(o); };
     // a soft contact shadow under it (phones draw no real shadows)
     const all = B().setFromObject(root), sz = all.getSize(V()), c = all.getCenter(V());
@@ -906,6 +958,10 @@
       tag(r); tag(s2);
     });
     inside.amb = root; shadowDirty = true;
+    // for driving out: where it's parked, and headlights out front (only on once it's rolling)
+    const head = new THREE.SpotLight(0xfff1dc, 0, 26, 0.5, 0.5, 1.2);
+    head.position.set(c.x, 0.9, all.min.z - 0.3); head.target.position.set(c.x, 0, all.min.z - 12); scene.add(head, head.target);
+    inside.drive = { root, sh, z0: root.position.z, sz0: sh.position.z, head, hz: head.position.z, tz: head.target.position.z, d: 0 };
     // they're only ever seen from a distance, so once yours is in they swap to a lighter copy of its geometry (the same
     // parts on the same textures, with about a third of the triangles). If that doesn't come, they keep the full one
     loadLod().then((lod) => {
@@ -944,10 +1000,15 @@
   }
 
   /* ---------- the show: strobes keep time, the door follows the scroll ---------- */
-  const strobe = (t, ph) => { const c = (((t + ph) % 0.9) + 0.9) % 0.9; const f = (a) => Math.max(0, 1 - Math.abs(c - a) / 0.03); return Math.min(1, f(0.05) + f(0.15) + f(0.25)); };
+  // the warning lights' pattern, over 1.2 s: a triple flash on the left reds, a double on the whites, a triple on the
+  // right reds, a double on the whites again
+  const pulse = (c, at) => Math.min(1, at.reduce((s, a) => s + Math.max(0, 1 - Math.abs(c - a) / 0.03), 0));
+  const FLASH = [[0.05, 0.13, 0.21], [0.65, 0.73, 0.81], [0.35, 0.43, 0.95, 1.03]];
   // where along the door's part of the scroll: the bolts let go, it rolls up (the bay's strip lights stutter on),
   // you walk in up to the ambulance's rear doors, hold on the DNR logo, then the bay dims back behind the logo
-  const P_UNLOCK = 0.03, P_UP0 = 0.05, P_UP1 = 0.4, P_LIT0 = 0.12, P_LIT1 = 0.26, P_IN0 = 0.3, P_IN1 = 0.8, P_HOLD = 0.93, P_DIM0 = 0.88, DIM = 0.4;
+  // ... and then bay 02's far door rolls up, the signal goes green and the ambulance drives out into the night
+  const P_UNLOCK = 0.025, P_UP0 = 0.04, P_UP1 = 0.31, P_LIT0 = 0.09, P_LIT1 = 0.2, P_IN0 = 0.23, P_IN1 = 0.6, P_HOLD = 0.69, DIM = 0.4;
+  const P_OPEN0 = 0.67, P_OPEN1 = 0.79, P_DRV0 = 0.74, P_DRV1 = 0.95, P_DIM0 = 0.91, DRIVE = 26;
   let unlocked = false, clunkAt = -1, lastP = -1, lastNow = 0, seen = true, shadowDirty = true, tick = 0, clockAt = 0;
   // where the camera ends up: square on to the rear doors, far enough back for the logo (and on a phone, its width)
   function endPose() {
@@ -967,15 +1028,8 @@
     if (!seen) { lastP = p; return; }
     if (p >= 0.999 && mobile && (tick++ & 1)) return;
     resize();
-    const r = strobe(t, 0), b = strobe(t, 0.45);
-    // the strobes start out off to each side of the apron; once you're inside they're the ambulance's light bar
-    const ins = inside.corners ? seg(p, 0.5, 0.72) : 0;
-    lights.red.intensity = lerp(3.2, 2.6, ins) * r; lights.blue.intensity = lerp(3.8, 3.0, ins) * b;
-    if (inside.corners) {
-      lights.red.position.lerpVectors(lights.red.userData.p0, inside.corners[0], ins).z += 0.5 * ins;
-      lights.blue.position.lerpVectors(lights.blue.userData.p0, inside.corners[1], ins).z += 0.5 * ins;
-      inside.glows[0].material.opacity = r * 0.95; inside.glows[1].material.opacity = b * 0.95;
-    }
+    // the drive out: the far door goes up, then the rig pulls away (it picks up speed), its lights going
+    const open = ease(seg(p, P_OPEN0, P_OPEN1)), go = seg(p, P_DRV0, P_DRV1), dz = DRIVE * go * go;
     // the bay's strip lights stutter on as the door comes up
     const lit = seg(p, P_LIT0, P_LIT1), on = lit >= 1 ? 1 : lit <= 0 ? 0 : (Math.sin(t * 53) * Math.sin(t * 19) > 0.1 ? lit : lit * 0.12);
     if (inside.key) {
@@ -995,10 +1049,25 @@
       }
       inside.dust.geometry.attributes.position.needsUpdate = true;
       // once you're in, the night's blue sky light gives way to the bay's own
-      const inK = seg(p, 0.45, 0.75);
+      const inK = seg(p, 0.35, 0.58);
       if (inside.hemi) { inside.hemi.color.copy(inside.hemiOut).lerp(inside.hemiIn, inK); inside.hemi.intensity = lerp(0.3, 0.22, inK); }
       if (inside.moon) inside.moon.intensity = lerp(0.2, 0.04, inK);
     }
+    if (inside.out && inside.out.door) {
+      const o = inside.out, k = 1 - open;
+      o.door.visible = k > 0.002; o.door.scale.y = Math.max(k, 0.002); o.door.position.y = o.BH - (o.BH * k) / 2;
+      o.mat.map.repeat.y = k;   // the bottom of the door rises, the rest is wound up in the coil
+      o.leak.opacity = 0.35 + 0.5 * open;
+      o.sigR.color.setHex(open > 0.05 ? 0x2a0707 : 0xff3030); o.sigG.color.setHex(open > 0.05 ? 0x30ff70 : 0x0f3a1c);
+      o.street.intensity = 3.2 * on; o.halo.material.opacity = 0.6 * on;
+    }
+    if (inside.drive && dz !== inside.drive.d) {
+      const d = inside.drive; d.d = dz;
+      d.root.position.z = d.z0 - dz; d.sh.position.z = d.sz0 - dz;
+      d.head.position.z = d.hz - dz; d.head.target.position.z = d.tz - dz; d.head.target.updateMatrixWorld();
+      shadowDirty = true;
+    }
+    if (inside.drive) inside.drive.head.intensity = 2.4 * Math.min(1, go * 6);
     // the right-hand wall pack is getting old: every so often it stutters
     for (const L of lamps) {
       if (L.flick && t > L.until + 4 && Math.random() < dt * 0.12) L.until = t + 0.5 + Math.random() * 0.5;
@@ -1006,7 +1075,6 @@
       L.k += (on - L.k) * Math.min(1, dt * 30);
       L.spot.intensity = 2.4 * L.k; L.lens.emissiveIntensity = 1.6 * L.k; L.halo.material.opacity = 0.55 * L.k; L.wash.material.opacity = 0.35 * L.k;
     }
-    glowR.material.opacity = r * 0.9; glowB.material.opacity = b * 0.9;
     // a clunk as the bolts let go (and again each time you come back down to it)
     if (!unlocked && p > P_UNLOCK) { unlocked = true; clunkAt = t; buzz(18); }
     if (unlocked && p < P_UNLOCK * 0.5) unlocked = false;
@@ -1034,7 +1102,21 @@
       arc + Math.sin(t * 0.31) * 0.06 * idle,
       lerp(base.y, E.y, walk) + Math.sin(t * 0.23) * 0.03 * idle,
       lerp(base.z * (1.08 - 0.08 * seg(p, 0, P_IN0)), E.z - E.d * 0.08 * hold, walk));
-    camera.lookAt(arc * 0.3, lerp(base.y - 0.05, E.ty, walk), lerp(-6, E.tz, walk));
+    const watch = ease(seg(p, P_DRV0 - 0.02, P_DRV1));
+    camera.position.z += 1.4 * watch; camera.position.y = lerp(camera.position.y, 1.85, watch);
+    camera.lookAt(arc * 0.3, lerp(lerp(base.y - 0.05, E.ty, walk), 1.9, watch), lerp(lerp(-6, E.tz, walk), inside.out ? inside.out.zb - 6 : E.tz, watch));
+    // bay 02's warning lights come on once you're through the door (and go off if you back out again)
+    if (inside.bar) {
+      const B = inside.bar, cz = camera.position.z;
+      if (!B.on && cz < -0.6) { B.on = true; B.at = t; } else if (B.on && cz > -0.3) B.on = false;
+      B.group.visible = B.on; B.group.position.z = -dz;
+      if (B.on) {
+        const c = (t - B.at) % 1.2, k = FLASH.map((at) => pulse(c, at)).concat(0.6);
+        B.lenses.forEach((o) => { o.lens.material.opacity = k[o.g]; if (o.halo) o.halo.material.opacity = k[o.g] * 0.85; });
+        B.red.intensity = 3 * Math.max(k[0], k[1]); B.red.position.x = k[0] >= k[1] ? B.xl : B.xr;
+        B.white.intensity = 2.4 * k[2];
+      }
+    }
     for (const f of mist) f.material.map.offset.x += f.userData.drift * dt;
     // the reflections (wet apron outside, sealed floor inside): everything flipped under the ground, drawn at half
     // size, without the ground itself. Phones skip it once they're inside, and the bay floor goes matte instead.
@@ -1054,7 +1136,7 @@
       ground.forEach((o) => { o.visible = !o.userData.inside || inside.shown; });
       if (mobile && inside.ambs) inside.ambs.forEach((a) => { a.visible = inside.shown; });
     }
-    // nothing that casts a shadow ever moves (the door and the fan don't cast), so shadows are drawn once the rigs are in
+    // shadows are only redrawn when something that casts one moves: the rigs arriving, and yours driving out
     if (renderer.shadowMap.enabled && shadowDirty) { renderer.shadowMap.needsUpdate = true; shadowDirty = false; }
     renderer.render(scene, camera);
     wrap.style.opacity = String(lerp(1, DIM, seg(p, P_DIM0, 1)));
