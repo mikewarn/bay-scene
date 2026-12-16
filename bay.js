@@ -17,6 +17,7 @@
 
   const HERE = (document.currentScript && document.currentScript.src) || "https://mikewarn.github.io/bay-scene/bay.js";
   const MODEL_URL = new URL("models/ambulance.glb", HERE).href;
+  const LOD_URL = new URL("models/ambulance_lod.glb", HERE).href;   // the same rig, lighter, for the side bays
   const EX = "https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/";
 
   { // once you're inside, the bay stays on as a dimmed backdrop behind the logo and tagline
@@ -56,7 +57,7 @@
   let THREE, renderer, scene, camera, door, slats = [], lamps = [], lights = {}, glowR, glowB, drizzle = null, started = 0, reflRT = null, reflMat = null, mist = [], ground = [];
   // inside the bay: the high-bay lights, the key light on the rear doors, the ambulance's own strobe glows,
   // and where the camera ends up (filled in once the model has loaded)
-  const inside = { tube: null, haze: null, key: null, glows: [], amb: null, rearZ: -5.5, logo: null, corners: null, D: 15, W: 7.2, CH: 5.2 };
+  const inside = { tube: null, haze: null, key: null, glows: [], amb: null, rearZ: -5.5, logo: null, corners: null, D: 15, W: 17.2, CH: 5.2 };
 
   /* ---------- painted textures ---------- */
   function fitFont(x, text, weight, size, fam, maxW) {
@@ -84,17 +85,17 @@
     return c;
   }
   // water and rust streaks: down from the roofline, under the wall packs and the sign; grime rising from the ground.
-  // Covers the wall from x -5..5 and y 0..10, with the doorway left clear
+  // Covers the station front from x -XE..XE and y 0..10, with the three doorways left clear
   function stainCanvas() {
-    const c = mk(1024, 1024), x = c.getContext("2d");
-    const X = (v) => (v + 5) / 10 * 1024, Y = (v) => (10 - v) / 10 * 1024;
+    const cw = 2048, c = mk(cw, 1024), x = c.getContext("2d");
+    const X = (v) => (v + XE) / (2 * XE) * cw, Y = (v) => (10 - v) / 10 * 1024;
     const drip = (px, py, len, w, col, a) => { const g = x.createLinearGradient(0, py, 0, py + len); g.addColorStop(0, `rgba(${col},${a})`); g.addColorStop(1, `rgba(${col},0)`); x.fillStyle = g; x.fillRect(px - w / 2, py, w, len); };
-    for (let i = 0; i < 60; i++) drip(rnd() * 1024, 0, 80 + rnd() * 320, 4 + rnd() * 18, "28,24,20", 0.35 + rnd() * 0.25);
+    for (let i = 0; i < 130; i++) drip(rnd() * cw, 0, 80 + rnd() * 320, 4 + rnd() * 18, "28,24,20", 0.35 + rnd() * 0.25);
     [-1, 1].forEach((s) => { for (let i = 0; i < 9; i++) drip(X(s * (W / 2 + 0.75) - 0.16 + rnd() * 0.32), Y(H + 0.22), 60 + rnd() * 220, 2 + rnd() * 5, "88,52,24", 0.45); });
     for (let i = 0; i < 16; i++) drip(X(-1.9 + rnd() * 3.8), Y(H + 0.37), 8 + rnd() * 16, 2 + rnd() * 5, "60,40,22", 0.5);
     const g = x.createLinearGradient(0, Y(1.3), 0, Y(0)); g.addColorStop(0, "rgba(18,16,13,0)"); g.addColorStop(1, "rgba(18,16,13,.6)");
-    x.fillStyle = g; x.fillRect(0, Y(1.3), 1024, Y(0) - Y(1.3));
-    x.clearRect(X(-W / 2 - 0.15), Y(H + 0.14), X(W / 2 + 0.15) - X(-W / 2 - 0.15), 1024);
+    x.fillStyle = g; x.fillRect(0, Y(1.3), cw, Y(0) - Y(1.3));
+    BAYX.forEach((bc) => x.clearRect(X(bc - W / 2 - 0.15), Y(H + 0.14), X(bc + W / 2 + 0.15) - X(bc - W / 2 - 0.15), 1024));
     return c;
   }
   // a wall pack's prismatic lens: warm, with horizontal prism lines, darker at the edges, a little grime and a few bugs
@@ -141,14 +142,14 @@
   }
   function radial(stops, size = 256) { const c = mk(size, size), x = c.getContext("2d"), g = x.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size / 2); stops.forEach((s) => g.addColorStop(s[0], s[1])); x.fillStyle = g; x.fillRect(0, 0, size, size); return c; }
   // the door: off-white steel with a big stencilled bay number, and wear
-  function doorCanvas(W, H) {
+  function doorCanvas(W, H, label) {
     const cw = 1400, ch = Math.round(cw * H / W), c = mk(cw, ch), x = c.getContext("2d");
     const g = x.createLinearGradient(0, 0, 0, ch); g.addColorStop(0, "#c9ccca"); g.addColorStop(1, "#a9adab");
     x.fillStyle = g; x.fillRect(0, 0, cw, ch);
     for (let i = 0; i < 400; i++) { x.fillStyle = `rgba(60,55,45,${rnd() * 0.06})`; x.fillRect(rnd() * cw, rnd() * ch, 1 + rnd() * 3, 6 + rnd() * 40); }
     x.textAlign = "center"; x.textBaseline = "alphabetic";
-    fitFont(x, "BAY 01", 900, Math.round(ch * 0.42), FONT, cw * 0.8);
-    x.fillStyle = "#a3242a"; x.fillText("BAY 01", cw / 2, ch * 0.6);
+    fitFont(x, label, 900, Math.round(ch * 0.42), FONT, cw * 0.8);
+    x.fillStyle = "#a3242a"; x.fillText(label, cw / 2, ch * 0.6);
     fitFont(x, "KEEP CLEAR · EMERGENCY ACCESS", 900, Math.round(ch * 0.075), FONT, cw * 0.7);
     x.fillStyle = "#14223d"; x.fillText("KEEP CLEAR · EMERGENCY ACCESS", cw / 2, ch * 0.74);
     // a hazard band along the bottom
@@ -198,34 +199,46 @@
   }
 
   /* ---------- the station front ---------- */
+  // a box whose front (+z) face is painted and whose other five sides all share one material: regroup its faces so it
+  // takes two draw calls rather than six (the roll-up door is fourteen of these)
+  function frontOnly(g, m) {
+    if (!Array.isArray(m) || m.length !== 6 || ![1, 2, 3, 5].every((i) => m[i] === m[0])) return [g, m];
+    const a = g.index.array;
+    g.setIndex([...a.slice(0, 24), ...a.slice(30, 36), ...a.slice(24, 30)]); g.clearGroups(); g.addGroup(0, 30, 0); g.addGroup(30, 6, 1);
+    return [g, [m[0], m[4]]];
+  }
   const W = 4.2, H = 3.6, N = 14, SH = H / N;
+  // three bays side by side, 5 m apart: 01, 02 (yours, the one that opens) and 03. The ambulances in 01 and 03 sit a
+  // touch off true, the way crews actually leave them
+  const S = 5.0, BAYX = [-S, 0, S], XE = 12;
+  const BAYS = [{ c: -S, dz: -0.35, yaw: 0.012, n: "01" }, { c: 0, dz: 0, yaw: 0, n: "02" }, { c: S, dz: 0.25, yaw: -0.008, n: "03" }];
   function build() {
     const tex = (c, srgb = true, rep) => { const t = new THREE.CanvasTexture(c); if (srgb) t.encoding = THREE.sRGBEncoding; t.anisotropy = 4; if (rep) { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(rep[0], rep[1]); } return t; };
     const std = (o) => new THREE.MeshStandardMaterial(Object.assign({ roughness: 0.85, metalness: 0 }, o));
-    const box = (w, h, d, m, x, y, z, par) => { const o = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); o.position.set(x, y, z); (par || scene).add(o); return o; };
+    const box = (w, h, d, m, x, y, z, par) => { const o = new THREE.Mesh(...frontOnly(new THREE.BoxGeometry(w, h, d), m)); o.position.set(x, y, z); (par || scene).add(o); return o; };
     const plane = (w, h, m, x, y, z, par) => { const o = new THREE.Mesh(new THREE.PlaneGeometry(w, h), m); o.position.set(x, y, z); (par || scene).add(o); return o; };
     const shadowTex = tex(radial([[0, "rgba(0,0,0,.75)"], [0.6, "rgba(0,0,0,.35)"], [1, "rgba(0,0,0,0)"]]), false);
 
-    const wc = wallCanvas(), wallTex = tex(wc), wallBump = tex(wc.bump, false);
-    const wallMat = (w, h) => {
-      const rep = (src) => { const t = src.clone(); t.needsUpdate = true; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(w / 3.2, h / 1.6); return t; };
-      return std({ map: rep(wallTex), bumpMap: rep(wallBump), bumpScale: 0.045, color: 0x6f6d6a, roughness: 0.95 });
-    };
-    const side = 9 - W / 2;
-    box(side, 10, 0.5, wallMat(side, 10), -(W / 2 + side / 2), 5, -0.25);
-    box(side, 10, 0.5, wallMat(side, 10), (W / 2 + side / 2), 5, -0.25);
-    box(W, 10 - H, 0.5, wallMat(W, 10 - H), 0, H + (10 - H) / 2, -0.25);
-    // the jambs' inner faces, so the opening has depth as you walk through
-    const jamb = std({ color: 0x2a2c30, roughness: 0.7 });
-    box(0.02, H, 0.5, jamb, -W / 2 + 0.01, H / 2, -0.25); box(0.02, H, 0.5, jamb, W / 2 - 0.01, H / 2, -0.25); box(W, 0.02, 0.5, jamb, 0, H - 0.01, -0.25);
+    // the station front: one wall with an opening for each bay. Its outline runs up and round each doorway, so the
+    // jambs and heads come with it, and the block coursing (laid out in metres) runs on unbroken across the piers
+    const wc = wallCanvas();
+    const wr = (src) => { const t = new THREE.CanvasTexture(src); if (src === wc) t.encoding = THREE.sRGBEncoding; t.anisotropy = 4; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(1 / 3.2, 1 / 1.6); return t; };
+    const outline = [new THREE.Vector2(-XE, 0)];
+    BAYX.forEach((bc) => outline.push(new THREE.Vector2(bc - W / 2, 0), new THREE.Vector2(bc - W / 2, H), new THREE.Vector2(bc + W / 2, H), new THREE.Vector2(bc + W / 2, 0)));
+    outline.push(new THREE.Vector2(XE, 0), new THREE.Vector2(XE, 10), new THREE.Vector2(-XE, 10));
+    const front = new THREE.Mesh(new THREE.ExtrudeGeometry(new THREE.Shape(outline), { depth: 0.5, bevelEnabled: false }),
+      [std({ map: wr(wc), bumpMap: wr(wc.bump), bumpScale: 0.045, color: 0x6f6d6a, roughness: 0.95 }), std({ color: 0x2a2c30, roughness: 0.7 })]);
+    front.position.z = -0.5; scene.add(front);
     // streaks and grime over the wall
-    plane(10, 10, new THREE.MeshStandardMaterial({ map: tex(stainCanvas()), transparent: true, depthWrite: false, roughness: 0.95 }), 0, 5, 0.004);
-    const band = std({ color: 0x5a1015, roughness: 0.7 });
-    box(side, 0.32, 0.02, band, -(W / 2 + side / 2), 1.05, 0.01); box(side, 0.32, 0.02, band, (W / 2 + side / 2), 1.05, 0.01);
-    const hz = tex(hazardCanvas());
-    box(0.14, H, 0.08, std({ map: hz, roughness: 0.7 }), -W / 2 - 0.07, H / 2, 0.02);
-    box(0.14, H, 0.08, std({ map: hz, roughness: 0.7 }), W / 2 + 0.07, H / 2, 0.02);
-    box(W + 0.28, 0.14, 0.1, std({ color: 0x2a2d31, roughness: 0.5, metalness: 0.6 }), 0, H + 0.07, 0.03);
+    plane(2 * XE, 10, new THREE.MeshStandardMaterial({ map: tex(stainCanvas()), transparent: true, depthWrite: false, roughness: 0.95 }), 0, 5, 0.004);
+    // the red band runs along the piers between the doors; each doorway gets its hazard-striped jambs and steel head
+    const band = std({ color: 0x5a1015, roughness: 0.7 }), pe = W / 2 + 0.14;
+    [[-XE, -S - pe], [-S + pe, -pe], [pe, S - pe], [S + pe, XE]].forEach(([a, b]) => box(b - a, 0.32, 0.02, band, (a + b) / 2, 1.05, 0.01));
+    const hzM = std({ map: tex(hazardCanvas()), roughness: 0.7 }), lintel = std({ color: 0x2a2d31, roughness: 0.5, metalness: 0.6 });
+    BAYX.forEach((bc) => {
+      [-1, 1].forEach((s) => box(0.14, H, 0.08, hzM, bc + s * (W / 2 + 0.07), H / 2, 0.02));
+      box(W + 0.28, 0.14, 0.1, lintel, bc, H + 0.07, 0.03);
+    });
     const navy = std({ color: 0x0d1424 });
     box(3.9, 0.76, 0.08, [navy, navy, navy, navy, std({ map: tex(signCanvas()), roughness: 0.55, metalness: 0.2 }), navy], 0, H + 0.75, 0.05);
     [-1, 1].forEach((s) => {
@@ -257,8 +270,7 @@
       lamps.push({ spot: l, halo, lens: lensMat, wash, flick: s > 0, k: 1, until: 0 });
     });
     const yel = std({ color: 0xe8b40c, roughness: 0.45, metalness: 0.1 }), refl = std({ color: 0xdedede, roughness: 0.25, metalness: 0.4 });
-    [-1, 1].forEach((s) => {
-      const bx = s * (W / 2 + 0.55);
+    [-S - W / 2 - 0.55, -W / 2 - 0.55, W / 2 + 0.55, S + W / 2 + 0.55].forEach((bx) => {
       const b = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 1.1, 24), yel); b.position.set(bx, 0.55, 0.6); scene.add(b);
       const cap = new THREE.Mesh(new THREE.SphereGeometry(0.12, 24, 12, 0, Math.PI * 2, 0, Math.PI / 2), yel); cap.position.set(bx, 1.1, 0.6); scene.add(cap);
       [0.78, 0.9].forEach((y) => { const r = new THREE.Mesh(new THREE.CylinderGeometry(0.123, 0.123, 0.06, 24, 1, true), refl); r.position.set(bx, y, 0.6); scene.add(r); });
@@ -287,15 +299,23 @@
     });
     const wetRefl = plane(30, 14, reflMat, 0, 0.003, 7); wetRefl.rotation.x = -Math.PI / 2; wetRefl.renderOrder = 1;
     apron.rotation.x = -Math.PI / 2;
-    const line = plane(W + 0.6, 0.12, std({ color: 0xd7a90e, roughness: 0.6 }), 0, 0.004, 1.15); line.rotation.x = -Math.PI / 2;
-    const kc = plane(2.8, 0.7, new THREE.MeshStandardMaterial({ map: tex(stencilText("KEEP CLEAR", 1024, 256, "#e9e4d6", 210)), transparent: true, roughness: 0.8, depthWrite: false }), 0, 0.006, 2.1);
-    kc.rotation.x = -Math.PI / 2;
+    // a stop line and KEEP CLEAR in front of each bay
+    const stopLine = std({ color: 0xd7a90e, roughness: 0.6 }), kcM = new THREE.MeshStandardMaterial({ map: tex(stencilText("KEEP CLEAR", 1024, 256, "#e9e4d6", 210)), transparent: true, roughness: 0.8, depthWrite: false });
+    BAYX.forEach((bc) => {
+      plane(W + 0.6, 0.12, stopLine, bc, 0.004, 1.15).rotation.x = -Math.PI / 2;
+      plane(2.8, 0.7, kcM, bc, 0.006, 2.1).rotation.x = -Math.PI / 2;
+    });
 
     // conduit out to the wall packs, and a key box by the door
     const conduit = std({ color: 0x3b3e43, roughness: 0.5, metalness: 0.7 });
     [-1, 1].forEach((s) => { const cnd = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 3.4, 10), conduit); cnd.rotation.z = Math.PI / 2; cnd.position.set(s * (W / 2 + 0.93 + 1.7), H + 0.33, 0.04); scene.add(cnd); });
-    box(0.26, 0.32, 0.12, std({ color: 0x7a1a1d, roughness: 0.45, metalness: 0.5 }), W / 2 + 0.62, 1.6, 0.06);
-    box(0.07, 0.07, 0.02, std({ color: 0xc9a463, metalness: 1, roughness: 0.35 }), W / 2 + 0.62, 1.64, 0.13);
+    box(0.26, 0.32, 0.12, std({ color: 0x7a1a1d, roughness: 0.45, metalness: 0.5 }), S / 2, 1.6, 0.06);
+    box(0.07, 0.07, 0.02, std({ color: 0xc9a463, metalness: 1, roughness: 0.35 }), S / 2, 1.64, 0.13);
+    // and on the other pier, the fire department connection: a brass siamese inlet with its two caps, stencilled
+    const brass = std({ color: 0xb08d4a, metalness: 1, roughness: 0.35 });
+    box(0.32, 0.12, 0.1, brass, -S / 2, 0.75, 0.06);
+    [-0.08, 0.08].forEach((o) => { const cp = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.08, 14), brass); cp.rotation.x = Math.PI / 2; cp.position.set(-S / 2 + o, 0.73, 0.15); scene.add(cp); });
+    plane(0.3, 0.1, new THREE.MeshStandardMaterial({ map: tex(stencilText("FDC", 256, 96, "#e9e4d6", 80)), transparent: true, roughness: 0.8, depthWrite: false }), -S / 2, 0.97, 0.012);
     // light falling from the wall packs, and its reflection on the wet apron
     const coneTex = tex(coneCanvas());
     const add = (m) => new THREE.MeshBasicMaterial(Object.assign({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false }, m));
@@ -308,7 +328,7 @@
     const df = plane(W * 0.9, 1.6, add({ map: streak, color: 0x9fb3d0, opacity: 0.1 }), 0, 0.009, 0.9); df.rotation.x = -Math.PI / 2;
     // where the wall meets the ground
     const ao = mk(8, 128), ax = ao.getContext("2d"), ag = ax.createLinearGradient(0, 0, 0, 128); ag.addColorStop(0, "rgba(0,0,0,.7)"); ag.addColorStop(1, "rgba(0,0,0,0)"); ax.fillStyle = ag; ax.fillRect(0, 0, 8, 128);
-    const aoP = plane(18, 0.9, new THREE.MeshBasicMaterial({ map: tex(ao, false), transparent: true, depthWrite: false }), 0, 0.007, 0.45); aoP.rotation.x = -Math.PI / 2;
+    const aoP = plane(2 * XE, 0.9, new THREE.MeshBasicMaterial({ map: tex(ao, false), transparent: true, depthWrite: false }), 0, 0.007, 0.45); aoP.rotation.x = -Math.PI / 2;
     // low fog drifting over the apron
     const fogC = mk(512, 128), fx = fogC.getContext("2d");
     for (let i = 0; i < 26; i++) { const px = rnd() * 512, py = 40 + rnd() * 50, r = 30 + rnd() * 60, g = fx.createRadialGradient(px, py, 0, px, py, r); g.addColorStop(0, "rgba(255,255,255,.5)"); g.addColorStop(1, "rgba(255,255,255,0)"); fx.fillStyle = g; fx.beginPath(); fx.ellipse(px, py, r * 1.8, r * 0.5, 0, 0, 7); fx.fill(); }
@@ -326,17 +346,24 @@
 
     // the door
     door = new THREE.Group(); door.position.set(0, 0, -0.14); scene.add(door);
-    const faceMat = std({ map: tex(doorCanvas(W, H)), bumpMap: tex(slatBump(N), false), bumpScale: 0.03, roughness: 0.5, metalness: 0.35, envMapIntensity: 0.8 });
+    const faceMat = std({ map: tex(doorCanvas(W, H, "BAY 02")), bumpMap: tex(slatBump(N), false), bumpScale: 0.03, roughness: 0.5, metalness: 0.35, envMapIntensity: 0.8 });
     const edgeMat = std({ color: 0x8d918f, roughness: 0.5, metalness: 0.5 });
     for (let i = 0; i < N; i++) {
       const g = new THREE.BoxGeometry(W - 0.02, SH * 0.98, 0.05), uv = g.attributes.uv, v0 = 1 - (i + 1) / N, v1 = 1 - i / N;
       for (let k = 16; k < 20; k++) uv.setY(k, v0 + uv.getY(k) * (v1 - v0));
       uv.needsUpdate = true;
-      const s = new THREE.Mesh(g, [edgeMat, edgeMat, edgeMat, edgeMat, faceMat, edgeMat]);
+      const s = new THREE.Mesh(...frontOnly(g, [edgeMat, edgeMat, edgeMat, edgeMat, faceMat, edgeMat]));
       s.position.set(0, H - SH * (i + 0.5), 0); door.add(s); slats.push(s);
     }
     box(W + 0.02, 0.07, 0.09, std({ color: 0x2b2e33, roughness: 0.4, metalness: 0.7 }), 0, 0.035, 0, door);
     box(0.36, 0.05, 0.06, std({ color: 0x1a1c20, roughness: 0.4, metalness: 0.8 }), 0.9, 0.5, 0.05, door);
+    // the doors either side, bays 01 and 03, down
+    BAYS.filter((b) => b.c).forEach((b) => {
+      const fm = std({ map: tex(doorCanvas(W, H, `BAY ${b.n}`)), bumpMap: tex(slatBump(N), false), bumpScale: 0.03, roughness: 0.5, metalness: 0.35, envMapIntensity: 0.8 });
+      box(W - 0.02, H, 0.05, [edgeMat, edgeMat, edgeMat, edgeMat, fm, edgeMat], b.c, H / 2, -0.14);
+      box(W + 0.02, 0.07, 0.09, std({ color: 0x2b2e33, roughness: 0.4, metalness: 0.7 }), b.c, 0.035, -0.14);
+      box(0.36, 0.05, 0.06, std({ color: 0x1a1c20, roughness: 0.4, metalness: 0.8 }), b.c + 0.9, 0.5, -0.09);
+    });
 
     // night, wall packs, and the strobes off to each side
     scene.add(new THREE.HemisphereLight(0x2c3a5a, 0x0a0b0d, 0.3));
@@ -348,52 +375,65 @@
     glowB = plane(9, 9, glow("rgba(60,100,255,.55)"), 5.5, 0.01, 4.5); glowB.rotation.x = -Math.PI / 2;
   }
 
-  /* ---------- inside the bay ---------- */
-  // painted textures for the bay: the sealed floor (and how glossy each bit of it is, for the reflections), the metal
-  // deck overhead, the drive-out door's inside face (its vision panels lit from the street), and the small signs
+  /* ---------- inside the station ---------- */
+  // painted textures for the bays: the sealed floor (and how glossy each bit of it is, for the reflections), the metal
+  // deck overhead, the drive-out doors' inside face (vision panels lit from the street), and the signs and screens
   function floorCanvas(IW, L) {
-    const cw = 1024, ch = 2048, c = mk(cw, ch), x = c.getContext("2d"), g = mk(cw, ch), y = g.getContext("2d");
-    const X = (v) => (v / IW + 0.5) * cw, Z = (v) => ch * (1 + v / L);
+    const cw = mobile ? 1024 : 2048, k = cw / 2048, c = mk(cw, cw), x = c.getContext("2d"), g = mk(cw / 2, cw / 2), y = g.getContext("2d");
+    y.scale(0.5, 0.5);   // the gloss map is drawn at half size, in the same coordinates
+    const X = (v) => (v / IW + 0.5) * cw, Z = (v) => cw * (1 + v / L), M = cw / IW;   // M: pixels per metre
     const blot = (ctx, px, py, r, col, a, sy = 1) => {
       const gr = ctx.createRadialGradient(px, py, 0, px, py, r); gr.addColorStop(0, `rgba(${col},${a})`); gr.addColorStop(1, `rgba(${col},0)`);
       ctx.save(); ctx.translate(px, py); ctx.scale(1, sy); ctx.fillStyle = gr; ctx.beginPath(); ctx.arc(0, 0, r, 0, 7); ctx.fill(); ctx.restore();
     };
-    x.fillStyle = "#76787a"; x.fillRect(0, 0, cw, ch);
-    y.fillStyle = "#7a7a7a"; y.fillRect(0, 0, cw, ch);
-    for (let i = 0; i < 240; i++) {
+    x.fillStyle = "#76787a"; x.fillRect(0, 0, cw, cw);
+    y.fillStyle = "#7a7a7a"; y.fillRect(0, 0, cw, cw);
+    for (let i = 0; i < 420; i++) {
       const v = (60 + rnd() * 120) | 0;
-      blot(x, rnd() * cw, rnd() * ch, 40 + rnd() * 180, `${v},${v},${v - 4}`, 0.07);
-      blot(y, rnd() * cw, rnd() * ch, 60 + rnd() * 200, rnd() < 0.5 ? "255,255,255" : "0,0,0", 0.08);
+      blot(x, rnd() * cw, rnd() * cw, (0.3 + rnd() * 1.4) * M, `${v},${v},${v - 4}`, 0.07);
+      blot(y, rnd() * cw, rnd() * cw, (0.4 + rnd() * 1.5) * M, rnd() < 0.5 ? "255,255,255" : "0,0,0", 0.08);
     }
-    for (let i = 0; i < 30000; i++) { const v = (rnd() * 255) | 0; x.fillStyle = `rgba(${v},${v},${v},0.07)`; x.fillRect(rnd() * cw, rnd() * ch, 1 + rnd() * 1.5, 1 + rnd() * 1.5); }
+    // the aggregate's speckle
+    const nz = mk(256, 256), nx = nz.getContext("2d"), nd = nx.createImageData(256, 256);
+    for (let i = 0; i < nd.data.length; i += 4) { const v = rnd() * 255; nd.data[i] = nd.data[i + 1] = nd.data[i + 2] = v; nd.data[i + 3] = rnd() < 0.4 ? 30 : 0; }
+    nx.putImageData(nd, 0, 0); x.fillStyle = x.createPattern(nz, "repeat"); x.fillRect(0, 0, cw, cw);
     // saw-cut control joints
     const joint = (x0, y0, x1, y1) => {
-      x.strokeStyle = "rgba(20,20,22,.7)"; x.lineWidth = 3; x.beginPath(); x.moveTo(x0, y0); x.lineTo(x1, y1); x.stroke();
-      x.strokeStyle = "rgba(255,255,255,.08)"; x.lineWidth = 1; x.beginPath(); x.moveTo(x0 + 2, y0 + 2); x.lineTo(x1 + 2, y1 + 2); x.stroke();
+      x.strokeStyle = "rgba(20,20,22,.7)"; x.lineWidth = Math.max(1.5, 3 * k); x.beginPath(); x.moveTo(x0, y0); x.lineTo(x1, y1); x.stroke();
+      x.strokeStyle = "rgba(255,255,255,.08)"; x.lineWidth = 1; x.beginPath(); x.moveTo(x0 + 2 * k, y0 + 2 * k); x.lineTo(x1 + 2 * k, y1 + 2 * k); x.stroke();
     };
-    joint(X(0), 0, X(0), ch); [-4, -8, -12].forEach((z) => joint(0, Z(z), cw, Z(z)));
-    // tyre tracks: the rigs come in the front and go out the back
-    [-0.95, 0.95].forEach((tx) => {
-      for (let k = 0; k < 16; k++) {
-        const px = X(tx + (rnd() - 0.5) * 0.34), w = 1 + rnd() * 5;
-        x.fillStyle = `rgba(18,16,14,${0.03 + rnd() * 0.07})`; x.fillRect(px - w / 2, 0, w, ch);
-        y.fillStyle = "rgba(0,0,0,.05)"; y.fillRect(px - w / 2, 0, w, ch);
-      }
-      // wet tracks carried in off the apron: darker, and shiny
-      const a = Z(0), b = Z(-3.4);
-      const gx = x.createLinearGradient(0, a, 0, b); gx.addColorStop(0, "rgba(30,32,36,.35)"); gx.addColorStop(1, "rgba(30,32,36,0)"); x.fillStyle = gx; x.fillRect(X(tx) - 22, b, 44, a - b);
-      const gy = y.createLinearGradient(0, a, 0, b); gy.addColorStop(0, "rgba(255,255,255,.55)"); gy.addColorStop(1, "rgba(255,255,255,0)"); y.fillStyle = gy; y.fillRect(X(tx) - 22, b, 44, a - b);
+    [-8, -3.2, 3.2, 8].forEach((jx) => joint(X(jx), 0, X(jx), cw)); [-4, -8, -12].forEach((z) => joint(0, Z(z), cw, Z(z)));
+    // grit tracked in by the doors, front and back
+    [[Z(0), Z(-1.6)], [Z(-L), Z(-L + 1.4)]].forEach(([a, e]) => {
+      const gr = x.createLinearGradient(0, a, 0, e); gr.addColorStop(0, "rgba(40,34,28,.35)"); gr.addColorStop(1, "rgba(40,34,28,0)");
+      x.fillStyle = gr; x.fillRect(0, Math.min(a, e), cw, Math.abs(e - a));
     });
-    // grit tracked in by both doors
-    [[Z(0), Z(-1.6)], [Z(-L), Z(-L + 1.4)]].forEach(([a, b]) => {
-      const gr = x.createLinearGradient(0, a, 0, b); gr.addColorStop(0, "rgba(40,34,28,.35)"); gr.addColorStop(1, "rgba(40,34,28,0)");
-      x.fillStyle = gr; x.fillRect(0, Math.min(a, b), cw, Math.abs(b - a));
+    BAYS.forEach((b) => {
+      [-0.95, 0.95].forEach((tx) => {
+        // tyre tracks: the rigs come in the front and go out the back
+        for (let i = 0; i < 16; i++) {
+          const px = X(b.c + tx + (rnd() - 0.5) * 0.34), w = (0.008 + rnd() * 0.035) * M;
+          x.fillStyle = `rgba(18,16,14,${0.03 + rnd() * 0.07})`; x.fillRect(px - w / 2, 0, w, cw);
+          y.fillStyle = "rgba(0,0,0,.05)"; y.fillRect(px - w / 2, 0, w, cw);
+        }
+        // wet tracks carried in off the apron: darker, and shiny
+        const a = Z(0), e = Z(-3.4), hw = 0.16 * M;
+        const gx = x.createLinearGradient(0, a, 0, e); gx.addColorStop(0, "rgba(30,32,36,.35)"); gx.addColorStop(1, "rgba(30,32,36,0)"); x.fillStyle = gx; x.fillRect(X(b.c + tx) - hw, e, hw * 2, a - e);
+        const gy = y.createLinearGradient(0, a, 0, e); gy.addColorStop(0, "rgba(255,255,255,.55)"); gy.addColorStop(1, "rgba(255,255,255,0)"); y.fillStyle = gy; y.fillRect(X(b.c + tx) - hw, e, hw * 2, a - e);
+      });
+      // oil under the engine, and a few drips (oil is glossy)
+      [[0.05, -11.3, 0.5], [0.35, -12.1, 0.24], [-0.3, -10.6, 0.18], [0.6, -7.4, 0.13]].forEach(([sx, sz, r]) => {
+        for (let i = 0; i < 5; i++) {
+          const px = X(b.c + sx) + (rnd() - 0.5) * r * M, py = Z(sz + b.dz) + (rnd() - 0.5) * r * M * 1.4, rr = r * M * (0.4 + rnd() * 0.7);
+          blot(x, px, py, rr, "14,12,10", 0.45, 1.3); blot(y, px, py, rr, "255,255,255", 0.6, 1.3);
+        }
+      });
     });
-    // oil under the engine and a few drips (oil is glossy)
-    [[0.05, -11.3, 70], [0.35, -12.1, 34], [-0.3, -10.6, 26], [-0.5, -3.1, 22], [0.6, -7.4, 18]].forEach(([sx, sz, r]) => {
-      for (let k = 0; k < 5; k++) {
-        const px = X(sx) + (rnd() - 0.5) * r, py = Z(sz) + (rnd() - 0.5) * r * 1.4, rr = r * (0.4 + rnd() * 0.7);
-        blot(x, px, py, rr, "14,12,10", 0.45, 1.3); blot(y, px, py, rr, "255,255,255", 0.6, 1.3);
+    // water that's run off the rigs and pooled: barely darker, and mirror-shiny
+    [[2.2, -5.7, 0.9], [-2.4, -9.2, 0.6], [5.6, -4.4, 0.7], [-4.7, -4.1, 0.5], [0.9, -3.3, 0.45]].forEach(([px, pz, r]) => {
+      for (let i = 0; i < 4; i++) {
+        const qx = X(px) + (rnd() - 0.5) * r * M, qy = Z(pz) + (rnd() - 0.5) * r * M, rr = r * M * (0.5 + rnd() * 0.6), sy = 0.6 + rnd() * 0.6;
+        blot(x, qx, qy, rr, "40,44,50", 0.25, sy); blot(y, qx, qy, rr, "255,255,255", 0.85, sy);
       }
     });
     return { c, g };
@@ -415,8 +455,8 @@
     grime(x, 512, 64, 40, "40,30,20", 6);
     return c;
   }
-  // the drive-out door from inside: the same off-white slats, a row of vision panels with the street's light and
-  // rain on them (emissive), the hazard band and bottom seal, and wear
+  // the drive-out doors from inside: off-white slats, a row of vision panels up high with the street's light and rain
+  // on them (emissive), the hazard band and bottom seal, and wear
   function backDoorCanvas(W, H) {
     const cw = 1400, ch = Math.round(cw * H / W), c = mk(cw, ch), x = c.getContext("2d"), e = mk(cw, ch), y = e.getContext("2d");
     const g = x.createLinearGradient(0, 0, 0, ch); g.addColorStop(0, "#c3c6c4"); g.addColorStop(1, "#a2a6a4"); x.fillStyle = g; x.fillRect(0, 0, cw, ch);
@@ -446,37 +486,71 @@
     x.fillStyle = rg; x.fillRect(0, ch * 0.82, cw, ch * 0.16);
     return { c, e };
   }
-  function exitCanvas() {
-    const c = mk(256, 112), x = c.getContext("2d");
-    x.fillStyle = "#0b120d"; x.fillRect(0, 0, 256, 112);
-    x.fillStyle = "#38ff7a"; x.textAlign = "center"; x.textBaseline = "middle"; fitFont(x, "EXIT", 900, 70, FONT, 170); x.fillText("EXIT", 112, 60);
-    x.beginPath(); x.moveTo(206, 38); x.lineTo(236, 58); x.lineTo(206, 78); x.fill();
-    return c;
-  }
-  function plateCanvas(a, b, c2) {   // a white safety sign with a red header
-    const c = mk(512, 320), x = c.getContext("2d");
-    x.fillStyle = "#eeeae0"; x.fillRect(0, 0, 512, 320);
-    x.fillStyle = "#b3262b"; x.fillRect(0, 0, 512, 96);
-    x.textAlign = "center"; x.textBaseline = "middle";
-    x.fillStyle = "#fff"; fitFont(x, a, 900, 64, FONT, 470); x.fillText(a, 256, 50);
-    x.fillStyle = "#16171a"; fitFont(x, b, 900, 70, FONT, 470); x.fillText(b, 256, 170);
-    fitFont(x, c2, 900, 52, FONT, 470); x.fillText(c2, 256, 252);
-    grime(x, 512, 320, 30, "60,50,40", 8);
-    return c;
-  }
   function ribCanvas() {   // the exhaust hose's ribs
     const c = mk(64, 16), x = c.getContext("2d");
     for (let i = 0; i < 64; i += 8) { x.fillStyle = "#8f1d20"; x.fillRect(i, 0, 5, 16); x.fillStyle = "#3a0d0f"; x.fillRect(i + 5, 0, 3, 16); }
     return c;
   }
+  function baySignCanvas(n) {   // the bay number hung over each bay, in the station sign's colours (it's lit from behind)
+    const c = mk(512, 160), x = c.getContext("2d");
+    x.fillStyle = "#10192c"; x.fillRect(0, 0, 512, 160);
+    x.strokeStyle = "#c9a463"; x.lineWidth = 5; x.strokeRect(8, 8, 496, 144);
+    x.textAlign = "center"; x.textBaseline = "middle";
+    x.fillStyle = "#f2efe6"; fitFont(x, `BAY ${n}`, 900, 92, FONT, 440); x.fillText(`BAY ${n}`, 256, 70);
+    x.font = `600 22px ${MONO}`; x.fillStyle = "#e05d5f"; x.fillText(`MEDIC ${+n}`, 256, 128);
+    grime(x, 512, 160, 40, "0,0,0", 5);
+    return c;
+  }
+  function statusCanvas() {   // the station's unit status board
+    const c = mk(512, 300), x = c.getContext("2d");
+    x.fillStyle = "#04080f"; x.fillRect(0, 0, 512, 300);
+    x.fillStyle = "#0f2a4a"; x.fillRect(0, 0, 512, 46);
+    x.textBaseline = "middle"; x.font = `600 20px ${MONO}`; x.fillStyle = "#cfe3ff"; x.fillText("DNR EMS · STATION 1 · UNIT STATUS", 16, 24);
+    [["MEDIC 1", "IN QUARTERS", "#43d17a"], ["MEDIC 2", "IN QUARTERS", "#43d17a"], ["MEDIC 3", "IN QUARTERS", "#43d17a"], ["MEDIC 4", "ON SCENE", "#f2b705"], ["SUPV 1", "AVAILABLE", "#43d17a"]].forEach(([u, s, col], i) => {
+      const ry = 76 + i * 40;
+      if (i % 2) { x.fillStyle = "rgba(255,255,255,.05)"; x.fillRect(0, ry - 20, 512, 40); }
+      x.font = `600 22px ${MONO}`; x.fillStyle = "#e8eef8"; x.fillText(u, 16, ry); x.fillStyle = col; x.fillText(s, 196, ry); x.fillRect(476, ry - 7, 14, 14);
+    });
+    x.font = `600 16px ${MONO}`; x.fillStyle = "#7f93b3"; x.fillText("RAIN · 46°F · WIND S 9 MPH", 16, 284);
+    return c;
+  }
+  function clockDraw(c) {   // the bay clock keeps the visitor's own time
+    const x = c.getContext("2d"), s = c.width, r = s / 2, d = new Date();
+    x.clearRect(0, 0, s, s);
+    x.fillStyle = "#f4f1e8"; x.beginPath(); x.arc(r, r, r - 4, 0, 7); x.fill();
+    x.lineWidth = 8; x.strokeStyle = "#1b1c1f"; x.stroke();
+    x.fillStyle = "#1b1c1f";
+    for (let i = 0; i < 12; i++) { x.save(); x.translate(r, r); x.rotate(i * Math.PI / 6); x.fillRect(-3, -r + 14, 6, i % 3 ? 12 : 22); x.restore(); }
+    const hand = (a, len, w) => { x.save(); x.translate(r, r); x.rotate(a); x.fillRect(-w / 2, -len, w, len + 10); x.restore(); };
+    const m = d.getMinutes(), h = (d.getHours() % 12) + m / 60;
+    hand(h * Math.PI / 6, r * 0.5, 9); hand(m * Math.PI / 30, r * 0.76, 6);
+    x.fillStyle = "#b3262b"; x.beginPath(); x.arc(r, r, 6, 0, 7); x.fill();
+  }
+  function wetCanvas() {   // the yellow A-frame by the puddle
+    const c = mk(256, 384), x = c.getContext("2d");
+    x.fillStyle = "#f2c50f"; x.fillRect(0, 0, 256, 384);
+    x.fillStyle = "#16171a"; x.strokeStyle = "#16171a"; x.textAlign = "center"; x.textBaseline = "middle";
+    fitFont(x, "CAUTION", 900, 52, FONT, 220); x.fillText("CAUTION", 128, 52);
+    x.lineWidth = 10; x.beginPath(); x.moveTo(128, 104); x.lineTo(210, 250); x.lineTo(46, 250); x.closePath(); x.stroke();
+    x.beginPath(); x.arc(124, 158, 11, 0, 7); x.fill();
+    x.lineWidth = 9; x.beginPath(); x.moveTo(120, 172); x.lineTo(106, 208); x.lineTo(132, 232); x.moveTo(106, 208); x.lineTo(84, 226); x.moveTo(120, 184); x.lineTo(150, 194); x.stroke();
+    fitFont(x, "WET FLOOR", 900, 46, FONT, 220); x.fillText("WET FLOOR", 128, 304);
+    return c;
+  }
+  function coneStripe() {   // a traffic cone's orange, with its reflective collars
+    const c = mk(4, 64), x = c.getContext("2d");
+    x.fillStyle = "#e0561b"; x.fillRect(0, 0, 4, 64);
+    x.fillStyle = "#eef0f2"; x.fillRect(0, 14, 4, 8); x.fillRect(0, 28, 4, 6);
+    return c;
+  }
 
-  // lots of small static pieces (beams, brackets, shelving...) are merged into one mesh per material, so the bay
-  // costs a handful of draw calls rather than hundreds
+  // lots of small static pieces (beams, brackets, shelving...) are merged into one mesh per material, so the bays
+  // cost a handful of draw calls rather than hundreds
   function makeKit() {
-    const buckets = new Map(), M = new THREE.Matrix4(), Q = new THREE.Quaternion(), E = new THREE.Euler(), S = new THREE.Vector3(1, 1, 1);
+    const buckets = new Map(), M = new THREE.Matrix4(), Q = new THREE.Quaternion(), E = new THREE.Euler(), S1 = new THREE.Vector3(1, 1, 1);
     const geo = (g0, mat, x, y, z, rx = 0, ry = 0, rz = 0) => {
       const g = g0.index ? g0.toNonIndexed() : g0; if (g !== g0) g0.dispose();
-      g.applyMatrix4(M.compose(new THREE.Vector3(x, y, z), Q.setFromEuler(E.set(rx, ry, rz)), S));
+      g.applyMatrix4(M.compose(new THREE.Vector3(x, y, z), Q.setFromEuler(E.set(rx, ry, rz)), S1));
       if (!buckets.has(mat)) buckets.set(mat, []);
       buckets.get(mat).push(g);
     };
@@ -499,27 +573,30 @@
     };
   }
 
-  // a drive-through bay: painted block walls over a dark dado, sealed concrete with the rigs' tracks, steel and metal
-  // deck overhead with LED high-bays on rods, the exhaust extraction rail and a shore-power cord reel, shelving and
-  // lockers, and at the far end a second roll-up door the ambulance drives out through. It's parked nose to that door,
-  // its rear doors (and the DNR logo) facing you as you come in.
+  // Station 1's apparatus floor: three drive-through bays side by side (01, 02 in the middle, 03), each with its
+  // ambulance parked nose to its own drive-out door. Painted block walls over a dark dado; sealed concrete with the
+  // rigs' tracks, oil and run-off; steel, metal deck, sprinkler pipes and LED high-bays overhead, and a big slow fan;
+  // exhaust extraction and shore-power reels for each rig; a stretcher, cones, a wet-floor sign and an oxygen cart in
+  // the aisles; and on the back wall the unit status board and a clock.
   function buildInside() {
     const tex = (c, srgb = true, rep) => { const t = new THREE.CanvasTexture(c); if (srgb) t.encoding = THREE.sRGBEncoding; t.anisotropy = 4; if (rep) { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(rep[0], rep[1]); } return t; };
-    const std = (o) => new THREE.MeshStandardMaterial(Object.assign({ roughness: 0.85, metalness: 0 }, o));
+    const std = (o) => new THREE.MeshStandardMaterial(Object.assign({ roughness: 0.85, metalness: 0, envMapIntensity: 0.55 }, o));   // the night sky's reflections, turned down indoors
     const add = (m) => new THREE.MeshBasicMaterial(Object.assign({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false }, m));
     const mesh = (g, m, x, y, z) => { const o = new THREE.Mesh(g, m); o.position.set(x, y, z); scene.add(o); return o; };
     const plane = (w, h, m, x, y, z) => mesh(new THREE.PlaneGeometry(w, h), m, x, y, z);
     const flat = (o) => { o.rotation.x = -Math.PI / 2; return o; };
     const V3 = (x, y, z) => new THREE.Vector3(x, y, z);
-    const { D, W: IW, CH } = inside, z0 = -0.5, zb = z0 - D, zc = z0 - D / 2, L = D + 0.5, FY = CH - 1.15;
-    const kit = makeKit();
+    const { D, W: IW, CH } = inside, HW = IW / 2, z0 = -0.5, zb = z0 - D, zc = z0 - D / 2, L = D + 0.5, FY = CH - 1.15;
+    const BW = 4.2, BH = 4.2;   // the drive-out doors
+    const kit = makeKit(), before = new Set(scene.children);
 
     const steel = std({ color: 0x3a3f46, roughness: 0.55, metalness: 0.6 }), dk = std({ color: 0x15171a, roughness: 0.6, metalness: 0.5 });
     const galv = std({ color: 0x8a8f94, roughness: 0.45, metalness: 0.7 }), yel = std({ color: 0xd9ad12, roughness: 0.5 });
     const red = std({ color: 0x9b1e22, roughness: 0.45, metalness: 0.2 }), card = std({ color: 0x8a6a45, roughness: 0.9 });
+    const navy = std({ color: 0x10192c, roughness: 0.6 }), rubber = std({ color: 0x121419, roughness: 0.5 }), orange = std({ color: 0xd8571a, roughness: 0.6 });
 
-    // the floor, and its reflections: the scene drawn upside down (shared with the wet apron outside), blurred a
-    // little, strongest at a glancing angle and in the glossy bits (sealer, oil, the wet tracks by the door)
+    // ---- the floor, and its reflections: the scene drawn upside down (shared with the wet apron outside), blurred a
+    // little, strongest at a glancing angle and in the glossy bits (sealer, oil, run-off, the wet tracks by the doors)
     const fl = floorCanvas(IW, L), glossTex = tex(fl.g, false);
     flat(plane(IW, L, std({ map: tex(fl.c), roughness: 0.6, metalness: 0.05, envMapIntensity: 0.5 }), 0, 0.002, -L / 2));
     if (reflRT) {
@@ -541,154 +618,238 @@
       }), 0, 0.0035, -L / 2));
       inside.refl.renderOrder = 1;
     }
-    // trench drains across the bay at both doors, the bay's lines, a stop bar and the bay number
-    const grate = std({ map: tex(grateCanvas(), true, [4, 1]), roughness: 0.45, metalness: 0.6 });
+    // trench drains across the floor at both ends, the bay lines, a stop bar and the number painted in each bay
+    const grate = std({ map: tex(grateCanvas(), true, [IW / 1.8, 1]), roughness: 0.45, metalness: 0.6 });
     [-1.2, zb + 1.1].forEach((dz) => flat(plane(IW, 0.3, grate, 0, 0.004, dz)));
-    const lineM = std({ color: 0xd9ad12, roughness: 0.6 }), lineLen = (zb + 1.5) - (-2.6);
-    [-1, 1].forEach((s) => flat(plane(0.12, -lineLen, lineM, s * 1.85, 0.005, -2.6 + lineLen / 2)));
-    const stop = flat(plane(0.3, 3.82, std({ map: tex(hazardCanvas()), roughness: 0.7 }), 0, 0.006, inside.rearZ + 1.15)); stop.rotation.z = Math.PI / 2;
-    flat(plane(2.4, 0.9, new THREE.MeshStandardMaterial({ map: tex(stencilText("BAY 01", 1024, 384, "#d9ad12", 300)), transparent: true, roughness: 0.8, depthWrite: false }), 0, 0.006, -2.4));
-
-    // walls: block at its real size, light grey paint over a dark grey dado with the red stripe
-    const wc = wallCanvas();
-    const wallMat = (w, h, color) => { const rep = (c, s) => tex(c, s, [w / 1.6, h / 0.8]); return std({ map: rep(wc, true), bumpMap: rep(wc.bump, false), bumpScale: 0.035, color, roughness: 0.9 }); };
-    const UP = 0x9d9b95, LO = 0x484c52, WS = 1.2;
-    [-1, 1].forEach((s) => {
-      mesh(new THREE.BoxGeometry(0.4, CH, D), wallMat(D, CH, UP), s * (IW / 2 + 0.2), CH / 2, zc);
-      mesh(new THREE.BoxGeometry(0.01, WS, D), wallMat(D, WS, LO), s * (IW / 2 - 0.005), WS / 2, zc);
-      kit.box(0.012, 0.12, D, red, s * (IW / 2 - 0.006), WS + 0.06, zc);
+    const lineM = std({ color: 0xd9ad12, roughness: 0.6 }), l0 = -2.6, l1 = zb + 1.5;
+    [-HW + 1.15, -S / 2, S / 2, HW - 1.15].forEach((lx) => flat(plane(0.12, l0 - l1, lineM, lx, 0.005, (l0 + l1) / 2)));
+    const stopM = std({ map: tex(hazardCanvas()), roughness: 0.7 });
+    BAYS.forEach((b) => {
+      flat(plane(0.3, 3.82, stopM, b.c, 0.006, inside.rearZ + b.dz + 1.15)).rotation.z = Math.PI / 2;
+      flat(plane(2.4, 0.9, new THREE.MeshStandardMaterial({ map: tex(stencilText(`BAY ${b.n}`, 1024, 384, "#d9ad12", 300)), transparent: true, roughness: 0.8, depthWrite: false }), b.c, 0.006, -2.4));
     });
-    mesh(new THREE.BoxGeometry(IW, CH, 0.4), wallMat(IW, CH, UP), 0, CH / 2, zb - 0.2);
-    mesh(new THREE.BoxGeometry(IW, WS, 0.01), wallMat(IW, WS, LO), 0, WS / 2, zb + 0.005);
+
+    // ---- walls: block at its real size, light grey paint over a dark grey dado with the red stripe. The block coursing
+    // is laid out in metres, so every wall shares the one texture and the courses line up round the corners
+    const wc = wallCanvas(), wMap = tex(wc, true), wBump = tex(wc.bump, false);
+    [wMap, wBump].forEach((t) => { t.wrapS = t.wrapT = THREE.RepeatWrapping; });
+    const paint = (color) => std({ map: wMap, bumpMap: wBump, bumpScale: 0.035, color, roughness: 0.9 });
+    const UP = paint(0x9d9b95), LO = paint(0x484c52), WS = 1.2;
+    const face = (w, h, m, x, y, z, ry) => {
+      const g = new THREE.PlaneGeometry(w, h), uv = g.attributes.uv;
+      for (let i = 0; i < uv.count; i++) uv.setXY(i, (uv.getX(i) * w) / 1.6, (y - h / 2 + uv.getY(i) * h) / 0.8);
+      const o = mesh(g, m, x, y, z); o.rotation.y = ry; return o;
+    };
+    [-1, 1].forEach((s) => {
+      face(D, CH, UP, s * HW, CH / 2, zc, -s * Math.PI / 2);
+      face(D, WS, LO, s * (HW - 0.005), WS / 2, zc, -s * Math.PI / 2);
+      kit.box(0.012, 0.12, D, red, s * (HW - 0.006), WS + 0.06, zc);
+    });
+    face(IW, CH, UP, 0, CH / 2, zb, 0);
+    face(IW, WS, LO, 0, WS / 2, zb + 0.005, 0);
     kit.box(IW, 0.12, 0.012, red, 0, WS + 0.06, zb + 0.006);
     // shade where the walls meet the floor
     const aoC = mk(8, 128), ax = aoC.getContext("2d"), ag = ax.createLinearGradient(0, 0, 0, 128);
     ag.addColorStop(0, "rgba(0,0,0,.6)"); ag.addColorStop(1, "rgba(0,0,0,0)"); ax.fillStyle = ag; ax.fillRect(0, 0, 8, 128);
     const aoM = new THREE.MeshBasicMaterial({ map: tex(aoC, false), transparent: true, depthWrite: false });
-    [-1, 1].forEach((s) => { flat(plane(L, 0.8, aoM, s * (IW / 2 - 0.4), 0.007, -L / 2)).rotation.z = -s * Math.PI / 2; });   // dark edge toward the wall
+    [-1, 1].forEach((s) => { flat(plane(L, 0.8, aoM, s * (HW - 0.4), 0.007, -L / 2)).rotation.z = -s * Math.PI / 2; });   // dark edge toward the wall
     flat(plane(IW, 0.8, aoM, 0, 0.007, zb + 0.4));
 
-    // overhead: metal deck on steel beams, conduit runs, LED high-bays hung on rods (they stutter on as the door opens),
-    // with a faint haze under each
-    const deck = plane(IW + 0.8, D, std({ map: tex(deckCanvas(), true, [1, D / 1.2]), roughness: 0.7, metalness: 0.4 }), 0, CH, zc); deck.rotation.x = Math.PI / 2;
-    for (let i = 0; i < 5; i++) {
-      const bz = z0 - 1.5 - i * 3.1;
-      kit.box(IW, 0.02, 0.2, steel, 0, CH - 0.46, bz); kit.box(IW, 0.42, 0.014, steel, 0, CH - 0.24, bz); kit.box(IW, 0.02, 0.2, steel, 0, CH - 0.02, bz);
-    }
-    [-0.6, 0.62, 2.9].forEach((cx) => kit.cyl(0.022, D, galv, cx, CH - 0.55, zc, Math.PI / 2, 0, 0, 8));
+    // ---- overhead: metal deck on deep steel beams, conduit, the sprinkler system (red mains over the aisles, branch
+    // lines across, heads pointing down), and LED high-bays on rods that stutter on as the door opens
+    const deck = plane(IW + 0.8, D, std({ map: tex(deckCanvas(), true, [IW / 4, D / 1.2]), roughness: 0.7, metalness: 0.4 }), 0, CH, zc); deck.rotation.x = Math.PI / 2;
+    [0, 1, 2, 3, 4].map((i) => z0 - 1.5 - i * 3.1).forEach((bz) => {
+      kit.box(IW, 0.025, 0.24, steel, 0, CH - 0.62, bz); kit.box(IW, 0.58, 0.016, steel, 0, CH - 0.32, bz); kit.box(IW, 0.025, 0.24, steel, 0, CH - 0.02, bz);
+    });
+    [-7.6, -4.4, -0.6, 0.62, 4.4, 7.6].forEach((cx) => kit.cyl(0.022, D, galv, cx, CH - 0.66, zc, Math.PI / 2, 0, 0, 8));
+    const FZ = [-3.55, -6.65, -9.75, -12.85], railX = BAYS.map((b) => b.c - 1.95);
+    [-S / 2, S / 2].forEach((mx) => kit.cyl(0.05, D, red, mx, CH - 0.78, zc, Math.PI / 2, 0, 0, 10));
+    FZ.forEach((fz) => {
+      kit.cyl(0.025, IW - 0.4, red, 0, CH - 0.74, fz, 0, 0, Math.PI / 2, 8);
+      for (let hx = -HW + 1.2; hx < HW - 1; hx += 2.6) {
+        if (![...railX, -S / 2, S / 2].every((v) => Math.abs(v - hx) > 0.3)) continue;
+        kit.cyl(0.014, 0.08, galv, hx, CH - 0.8, fz, 0, 0, 0, 6); kit.cyl(0.032, 0.006, galv, hx, CH - 0.845, fz, 0, 0, 0, 10);
+      }
+    });
     const tube = new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false }), haze = add({ map: tex(coneCanvas()), color: 0xffe9cf, opacity: 0 });
     inside.tube = tube; inside.haze = haze;
-    for (const fz of [-3.55, -6.65, -9.75, -12.85]) for (const s of [-1, 1]) {
-      const fx = s * 1.5;
+    for (const fz of FZ) for (const b of BAYS) for (const s of [-1, 1]) {
+      const fx = b.c + s * 1.3;
       kit.box(0.3, 0.09, 1.5, galv, fx, FY, fz);
       [-0.55, 0.55].forEach((o) => kit.cyl(0.006, CH - FY - 0.05, dk, fx, (CH + FY) / 2, fz + o, 0, 0, 0, 6));
       kit.geo(new THREE.PlaneGeometry(0.22, 1.4), tube, fx, FY - 0.046, fz, Math.PI / 2);
-      kit.geo(new THREE.PlaneGeometry(1.7, FY - 0.1), haze, fx, (FY - 0.1) / 2, fz);
+      if (!b.c) kit.geo(new THREE.PlaneGeometry(1.7, FY - 0.1), haze, fx, (FY - 0.1) / 2, fz);   // haze only down the middle bay
     }
-    // the exhaust extraction rail, its hose hanging down beside the ambulance, the nozzle parked
-    kit.box(0.1, 0.12, 10.5, steel, -1.95, CH - 0.56, -8.2);
-    kit.box(0.16, 0.12, 0.2, dk, -1.95, CH - 0.66, -6.4);
-    const hose = new THREE.CatmullRomCurve3([V3(-1.95, CH - 0.7, -6.4), V3(-1.97, 3.5, -6.45), V3(-2.06, 2.3, -6.6), V3(-2.2, 1.6, -6.95), V3(-2.3, 1.45, -7.35), V3(-2.32, 1.62, -7.7), V3(-2.3, 1.95, -7.85)]);
-    mesh(new THREE.TubeGeometry(hose, 80, 0.075, 12), std({ map: tex(ribCanvas(), true, [70, 1]), roughness: 0.65 }), 0, 0, 0);
-    kit.cyl(0.09, 0.26, dk, -2.3, 2.08, -7.88, -0.3, 0, 0, 14);
-    // the shore-power cord reel, its coiled yellow cord hanging by the ambulance's side
-    kit.box(0.4, 0.3, 0.3, std({ color: 0x2c4d78, roughness: 0.5, metalness: 0.4 }), 1.9, CH - 0.55, -8.4);
-    const top = V3(1.9, CH - 0.72, -8.4), bot = V3(1.78, 1.55, -8.5), coil = [];
-    for (let i = 0; i <= 240; i++) {
-      const k = i / 240, a = k * Math.PI * 2 * 26, r = 0.045 * Math.min(1, Math.min(k, 1 - k) * 12);
-      coil.push(top.clone().lerp(bot, k).add(V3(Math.cos(a) * r, 0, Math.sin(a) * r)));
+    // a big slow ceiling fan over bay 02
+    const fanM = std({ color: 0x2a2e34, roughness: 0.45, metalness: 0.6 }), bladeM = std({ color: 0xb9bdc2, roughness: 0.4, metalness: 0.6 });
+    kit.cyl(0.035, 0.24, fanM, 0, CH - 0.74, -8.2, 0, 0, 0, 8);
+    const fan = new THREE.Group(); fan.position.set(0, CH - 0.85, -8.2); scene.add(fan);
+    fan.add(new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.26, 0.22, 20), fanM));
+    for (let i = 0; i < 6; i++) {
+      const a = (i * Math.PI) / 3, bl = new THREE.Mesh(new THREE.BoxGeometry(1.25, 0.016, 0.2), bladeM);
+      bl.rotation.order = "YXZ"; bl.rotation.set(0.14, -a, 0); bl.position.set(Math.cos(a) * 0.84, -0.05, Math.sin(a) * 0.84); fan.add(bl);
     }
-    mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(coil), 480, 0.011, 6), std({ color: 0xe0b40f, roughness: 0.5 }), 0, 0, 0);
-    kit.box(0.07, 0.14, 0.07, dk, 1.78, 1.48, -8.5);
+    inside.fan = fan;
 
-    // left wall: wire shelving with supplies by the door, a safety sign, an extinguisher, lockers down at the far end
-    const sx = -IW / 2 + 0.25;
-    [[-1.6, -0.2], [-1.6, 0.2], [-3.4, -0.2], [-3.4, 0.2]].forEach(([z, o]) => kit.box(0.025, 2.0, 0.025, galv, sx + o, 1.0, z));
-    [0.15, 0.7, 1.25, 1.8].forEach((y, j) => {
-      kit.box(0.45, 0.02, 1.8, galv, sx, y, -2.5);
-      if (j < 3) for (let z = -3.25; z < -1.75;) { const w = 0.22 + rnd() * 0.25, h = 0.18 + rnd() * 0.3; kit.box(0.34 + rnd() * 0.06, h, w, card, sx, y + 0.01 + h / 2, z + w / 2); z += w + 0.04 + rnd() * 0.1; }
+    // ---- each rig's services: the exhaust extraction rail with its hose looped down beside it, and the shore-power
+    // reel with its coiled yellow cord; and each bay's number hung up front, lit from behind
+    const hoseM = std({ map: tex(ribCanvas(), true, [70, 1]), roughness: 0.65 }), cordM = std({ color: 0xe0b40f, roughness: 0.5 }), reelM = std({ color: 0x2c4d78, roughness: 0.5, metalness: 0.4 });
+    BAYS.forEach((b) => {
+      const hx = b.c - 1.95, hz = b.dz;
+      kit.box(0.1, 0.12, 10.5, steel, hx, CH - 0.86, -8.2);
+      kit.box(0.16, 0.12, 0.2, dk, hx, CH - 0.98, -6.4 + hz);
+      const hose = new THREE.CatmullRomCurve3([V3(hx, CH - 1.04, -6.4 + hz), V3(hx - 0.02, 3.5, -6.45 + hz), V3(hx - 0.11, 2.3, -6.6 + hz), V3(hx - 0.25, 1.6, -6.95 + hz), V3(hx - 0.35, 1.45, -7.35 + hz), V3(hx - 0.37, 1.62, -7.7 + hz), V3(hx - 0.35, 1.95, -7.85 + hz)]);
+      mesh(new THREE.TubeGeometry(hose, 80, 0.075, 12), hoseM, 0, 0, 0);
+      kit.cyl(0.09, 0.26, dk, hx - 0.35, 2.08, -7.88 + hz, -0.3, 0, 0, 14);
+      const rx = b.c + 1.9, rz = -8.7 + hz;
+      kit.box(0.4, 0.3, 0.3, reelM, rx, CH - 0.55, rz); kit.cyl(0.012, 0.4, dk, rx, CH - 0.2, rz, 0, 0, 0, 6);
+      const top = V3(rx, CH - 0.72, rz), bot = V3(rx - 0.12, 1.55, rz - 0.1), coil = [];
+      for (let i = 0; i <= 240; i++) {
+        const k = i / 240, a = k * Math.PI * 2 * 26, r = 0.045 * Math.min(1, Math.min(k, 1 - k) * 12);
+        coil.push(top.clone().lerp(bot, k).add(V3(Math.cos(a) * r, 0, Math.sin(a) * r)));
+      }
+      mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(coil), 480, 0.011, 6), cordM, 0, 0, 0);
+      kit.box(0.07, 0.14, 0.07, dk, bot.x, 1.48, bot.z);
+      const sc = baySignCanvas(b.n), sm = std({ map: tex(sc), emissive: 0xffffff, emissiveMap: tex(sc), emissiveIntensity: 0.35, roughness: 0.55, metalness: 0.2 });
+      mesh(...frontOnly(new THREE.BoxGeometry(1.5, 0.45, 0.05), [navy, navy, navy, navy, sm, navy]), b.c, 4.08, -2.6);
+      [-0.5, 0.5].forEach((o) => kit.cyl(0.006, CH - 4.3, dk, b.c + o, (CH + 4.3) / 2, -2.6, 0, 0, 0, 6));
     });
-    const sign = plane(0.62, 0.39, std({ map: tex(plateCanvas("WARNING", "OXYGEN IN USE", "NO SMOKING · NO OPEN FLAME")), roughness: 0.5 }), -IW / 2 + 0.012, 2.15, -4.9); sign.rotation.y = Math.PI / 2;
-    kit.cyl(0.085, 0.5, red, -IW / 2 + 0.12, 0.85, -4.1, 0, 0, 0, 16); kit.cyl(0.04, 0.12, dk, -IW / 2 + 0.12, 1.16, -4.1, 0, 0, 0, 10);
-    kit.box(0.05, 0.12, 0.1, dk, -IW / 2 + 0.03, 1.0, -4.1);
+
+    // ---- the far wall: a drive-out door for each bay, closed, with its guides, coil hood, opener and chain, push
+    // buttons, bollards, the street's light leaking under it, and a red drive-through signal on the hood
+    const bd = backDoorCanvas(BW, BH);
+    const bdMat = std({ map: tex(bd.c), bumpMap: tex(slatBump(N), false), bumpScale: 0.03, roughness: 0.5, metalness: 0.35, envMapIntensity: 0.8, emissive: 0xffffff, emissiveMap: tex(bd.e), emissiveIntensity: 2.2 });
+    const leakM = add({ map: tex(radial([[0, "rgba(150,180,230,.7)"], [1, "rgba(150,180,230,0)"]])), opacity: 0.35 });
+    const panelM = std({ color: 0x3b3e43, roughness: 0.5, metalness: 0.5 }), lit = new THREE.MeshBasicMaterial({ color: 0xff3030, toneMapped: false }), dimG = std({ color: 0x0f3a1c, roughness: 0.3 });
+    const btn = [std({ color: 0x1f9d46, roughness: 0.4 }), std({ color: 0xc0262b, roughness: 0.4 }), std({ color: 0x111111, roughness: 0.4 })];
+    const cap = () => new THREE.SphereGeometry(0.12, 20, 8, 0, Math.PI * 2, 0, Math.PI / 2);
+    BAYS.forEach((b) => {
+      plane(BW, BH, bdMat, b.c, BH / 2, zb + 0.1);
+      flat(plane(BW, 0.9, leakM, b.c, 0.008, zb + 0.4));
+      [-1, 1].forEach((s) => {
+        kit.box(0.14, BH + 0.65, 0.22, steel, b.c + s * (BW / 2 + 0.07), (BH + 0.65) / 2, zb + 0.11);
+        kit.cyl(0.12, 1.1, yel, b.c + s * (BW / 2 + 0.22), 0.55, zb + 0.5, 0, 0, 0, 20);
+        kit.geo(cap(), yel, b.c + s * (BW / 2 + 0.22), 1.1, zb + 0.5);
+      });
+      kit.box(BW + 0.5, 0.66, 0.66, galv, b.c, BH + 0.35, zb + 0.33);
+      kit.box(0.28, 0.42, 0.38, dk, b.c + 2.5, BH + 0.3, zb + 0.3);
+      kit.cyl(0.008, BH - 0.8, galv, b.c + 2.6, (BH + 0.1 + 0.9) / 2, zb + 0.34, 0, 0, 0, 6);
+      kit.box(0.13, 0.26, 0.07, panelM, b.c - 2.55, 1.45, zb + 0.035);
+      [1.52, 1.45, 1.38].forEach((y, i) => kit.cyl(0.022, 0.03, btn[i], b.c - 2.55, y, zb + 0.075, Math.PI / 2, 0, 0, 12));
+      kit.box(0.16, 0.36, 0.1, dk, b.c + 1.7, BH + 0.35, zb + 0.71);
+      kit.cyl(0.045, 0.02, lit, b.c + 1.7, BH + 0.43, zb + 0.77, Math.PI / 2, 0, 0, 14);
+      kit.cyl(0.045, 0.02, dimG, b.c + 1.7, BH + 0.27, zb + 0.77, Math.PI / 2, 0, 0, 14);
+    });
+    // the unit status board and its glow (left end of the far wall), the clock (right end), an extinguisher, heaters
+    const endX = (HW + S + BW / 2 + 0.14) / 2;
+    kit.box(1.16, 0.71, 0.05, dk, -endX, 3.55, zb + 0.03);
+    plane(1.1, 0.645, new THREE.MeshBasicMaterial({ map: tex(statusCanvas()), toneMapped: false }), -endX, 3.55, zb + 0.056);
+    plane(1.7, 1.1, add({ map: tex(radial([[0, "rgba(120,170,255,.4)"], [1, "rgba(120,170,255,0)"]])), opacity: 0.35 }), -endX, 3.55, zb + 0.06);
+    const ck = mk(128, 128); clockDraw(ck);
+    const ckT = tex(ck); inside.clock = { c: ck, t: ckT, m: new Date().getMinutes() };
+    kit.cyl(0.22, 0.05, dk, endX, 3.6, zb + 0.025, Math.PI / 2, 0, 0, 28);
+    plane(0.4, 0.4, std({ map: ckT, transparent: true, roughness: 0.4 }), endX, 3.6, zb + 0.052);
+    kit.cyl(0.085, 0.5, red, -HW + 0.35, 0.85, zb + 0.12, 0, 0, 0, 16); kit.cyl(0.04, 0.12, dk, -HW + 0.35, 1.16, zb + 0.12, 0, 0, 0, 10);
+    const heater = std({ color: 0x8b8d84, roughness: 0.6, metalness: 0.4 });
+    [-1, 1].forEach((s) => {
+      kit.box(0.7, 0.55, 0.5, heater, s * (HW - 0.9), CH - 1.1, zb + 1.9);
+      for (let i = 0; i < 6; i++) kit.box(0.6, 0.02, 0.06, dk, s * (HW - 0.9), CH - 1.3 + i * 0.07, zb + 2.17, -0.5);
+      kit.cyl(0.012, 0.8, dk, s * (HW - 0.9), CH - 0.4, zb + 1.9, 0, 0, 0, 6);
+    });
+    // lockers down the left wall at the back, wire shelving with supplies on the right
     const lockerM = std({ color: 0x59636e, roughness: 0.5, metalness: 0.5 });
     for (let i = 0; i < 6; i++) {
-      const lz = zb + 2.0 + i * 0.62;
-      kit.box(0.5, 2.0, 0.6, lockerM, -IW / 2 + 0.25, 1.0, lz);
-      kit.box(0.012, 0.45, 0.4, dk, -IW / 2 + 0.505, 1.62, lz);
-      kit.box(0.02, 0.16, 0.03, galv, -IW / 2 + 0.51, 1.05, lz + 0.22);
+      const lz = zb + 1.0 + i * 0.62;
+      kit.box(0.5, 2.0, 0.6, lockerM, -HW + 0.25, 1.0, lz);
+      kit.box(0.012, 0.45, 0.4, dk, -HW + 0.505, 1.62, lz);
+      kit.box(0.02, 0.16, 0.03, galv, -HW + 0.51, 1.05, lz + 0.22);
     }
-    // right wall: the electrical panel and its conduit, the hose reel and a cabinet, a unit heater up high
-    kit.box(0.14, 1.0, 0.7, std({ color: 0x7d8288, roughness: 0.5, metalness: 0.5 }), IW / 2 - 0.07, 1.6, -2.6);
-    [-2.8, -2.6, -2.4].forEach((cz) => kit.cyl(0.02, CH - 2.1, galv, IW / 2 - 0.04, (2.1 + CH) / 2, cz, 0, 0, 0, 8));
-    kit.box(0.3, 0.9, 0.7, red, IW / 2 - 0.15, 1.35, zb + 4.5);
-    const reel = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.45, 0.25, 24), red); reel.rotation.z = Math.PI / 2; reel.position.set(IW / 2 - 0.13, 1.6, zb + 7); scene.add(reel);
-    const hz = new THREE.Mesh(new THREE.TorusGeometry(0.33, 0.07, 10, 28), std({ color: 0xc9b58a, roughness: 0.8 })); hz.rotation.y = Math.PI / 2; hz.position.copy(reel.position).add(V3(-0.08, 0, 0)); scene.add(hz);
-    kit.box(0.7, 0.55, 0.5, std({ color: 0x8b8d84, roughness: 0.6, metalness: 0.4 }), IW / 2 - 0.9, CH - 1.1, zb + 1.9);
-    for (let i = 0; i < 6; i++) kit.box(0.6, 0.02, 0.06, dk, IW / 2 - 0.9, CH - 1.3 + i * 0.07, zb + 2.17, -0.5);
-
-    // the far end: the drive-out door, closed, with its guides, coil hood, opener and chain, push buttons and bollards,
-    // and a personnel door with a lit EXIT sign
-    const BW = 4.2, BH = 4.2, bd = backDoorCanvas(BW, BH);
-    plane(BW, BH, std({ map: tex(bd.c), bumpMap: tex(slatBump(N), false), bumpScale: 0.03, roughness: 0.5, metalness: 0.35, envMapIntensity: 0.8, emissive: 0xffffff, emissiveMap: tex(bd.e), emissiveIntensity: 2.2 }), 0, BH / 2, zb + 0.1);
-    // the street's light, leaking in under the door and across the floor
-    flat(plane(BW, 0.9, add({ map: tex(radial([[0, "rgba(150,180,230,.7)"], [1, "rgba(150,180,230,0)"]])), opacity: 0.35 }), 0, 0.008, zb + 0.4)).scale.y = 1;
-    [-1, 1].forEach((s) => {
-      kit.box(0.14, BH + 0.65, 0.22, steel, s * (BW / 2 + 0.07), (BH + 0.65) / 2, zb + 0.11);
-      kit.cyl(0.12, 1.1, yel, s * (BW / 2 + 0.22), 0.55, zb + 0.5, 0, 0, 0, 20);
-      kit.geo(new THREE.SphereGeometry(0.12, 20, 8, 0, Math.PI * 2, 0, Math.PI / 2), yel, s * (BW / 2 + 0.22), 1.1, zb + 0.5);
+    const shx = HW - 0.25;
+    [[-11.7, -0.2], [-11.7, 0.2], [-13.5, -0.2], [-13.5, 0.2]].forEach(([z, o]) => kit.box(0.025, 2.0, 0.025, galv, shx + o, 1.0, z));
+    [0.15, 0.7, 1.25, 1.8].forEach((y, j) => {
+      kit.box(0.45, 0.02, 1.8, galv, shx, y, -12.6);
+      if (j < 3) for (let z = -13.35; z < -11.85;) { const w = 0.22 + rnd() * 0.25, h = 0.18 + rnd() * 0.3; kit.box(0.34 + rnd() * 0.06, h, w, card, shx, y + 0.01 + h / 2, z + w / 2); z += w + 0.04 + rnd() * 0.1; }
     });
-    kit.box(BW + 0.5, 0.66, 0.66, galv, 0, BH + 0.35, zb + 0.33);
-    kit.box(0.34, 0.42, 0.38, dk, BW / 2 + 0.5, BH + 0.3, zb + 0.3);
-    kit.cyl(0.008, BH - 0.8, galv, BW / 2 + 0.6, (BH + 0.1 + 0.9) / 2, zb + 0.34, 0, 0, 0, 6);
-    kit.box(0.13, 0.26, 0.07, std({ color: 0x3b3e43, roughness: 0.5, metalness: 0.5 }), -(BW / 2 + 0.45), 1.45, zb + 0.035);
-    [[0x1f9d46, 1.52], [0xc0262b, 1.45], [0x111111, 1.38]].forEach(([c, y]) => kit.cyl(0.022, 0.03, std({ color: c, roughness: 0.4 }), -(BW / 2 + 0.45), y, zb + 0.075, Math.PI / 2, 0, 0, 12));
-    kit.box(1.04, 2.2, 0.06, steel, 3.0, 1.1, zb + 0.03);
-    plane(0.9, 2.1, std({ color: 0x41536a, roughness: 0.5, metalness: 0.4 }), 3.0, 1.05, zb + 0.065);
-    kit.box(0.82, 0.05, 0.07, galv, 3.0, 1.0, zb + 0.1);
-    kit.box(0.36, 0.18, 0.06, dk, 3.0, 2.45, zb + 0.05);
-    plane(0.32, 0.14, new THREE.MeshBasicMaterial({ map: tex(exitCanvas()), toneMapped: false }), 3.0, 2.45, zb + 0.082);
-    plane(0.9, 0.6, add({ map: tex(radial([[0, "rgba(60,255,130,.6)"], [1, "rgba(60,255,130,0)"]])), opacity: 0.25 }), 3.0, 2.45, zb + 0.09);
+
+    // ---- in the aisles: a stretcher by bay 02, a stack of cones, a wet-floor sign by the puddle with the mop bucket,
+    // an oxygen cylinder cart and a biohazard bin
+    const sx = -2.9, sz = -7.0;
+    [-1, 1].forEach((s) => { kit.box(0.03, 0.03, 1.5, galv, sx + s * 0.22, 0.1, sz); kit.box(0.47, 0.03, 0.03, galv, sx, 0.1, sz + s * 0.72); });   // the base frame
+    [-1, 1].forEach((s) => { kit.box(0.03, 0.03, 1.25, galv, sx + s * 0.22, 0.36, sz, 0.42); kit.box(0.03, 0.03, 1.25, galv, sx + s * 0.22, 0.36, sz, -0.42); });
+    [[-0.22, -0.68], [0.22, -0.68], [-0.22, 0.68], [0.22, 0.68]].forEach(([ox, oz]) => kit.cyl(0.06, 0.04, dk, sx + ox, 0.06, sz + oz, 0, 0, Math.PI / 2, 12));
+    kit.box(0.56, 0.04, 1.95, galv, sx, 0.63, sz);
+    kit.box(0.54, 0.09, 1.25, rubber, sx, 0.695, sz + 0.33);
+    kit.box(0.54, 0.09, 0.66, rubber, sx, 0.86, sz - 0.58, 0.55);
+    [-1, 1].forEach((s) => kit.box(0.02, 0.05, 1.3, galv, sx + s * 0.29, 0.77, sz + 0.25));
+    [-0.05, 0.4, 0.8].forEach((o) => kit.box(0.565, 0.012, 0.05, orange, sx, 0.745, sz + o));
+    const coneM = std({ map: tex(coneStripe()), roughness: 0.6 });
+    [[-2.55, -10.6, 3], [-2.15, -11.0, 1]].forEach(([px, pz, n]) => {
+      for (let i = 0; i < n; i++) { kit.box(0.36, 0.035, 0.36, dk, px, 0.0175 + i * 0.1, pz); kit.geo(new THREE.ConeGeometry(0.15, 0.7, 16, 1, true), coneM, px, 0.385 + i * 0.1, pz); }
+    });
+    const wetM = std({ map: tex(wetCanvas()), roughness: 0.5, side: THREE.DoubleSide });
+    [-1, 1].forEach((s) => kit.geo(new THREE.PlaneGeometry(0.3, 0.62), wetM, 2.35, 0.303, -5.0 + s * 0.065, -s * 0.21, 0, 0));
+    kit.cyl(0.2, 0.32, yel, 2.85, 0.24, -5.45, 0, 0, 0, 18); kit.box(0.46, 0.05, 0.46, yel, 2.85, 0.05, -5.45);
+    kit.cyl(0.012, 1.35, galv, 2.95, 0.78, -5.4, 0.25, 0, -0.18, 6);
+    const o2 = std({ color: 0x1f6b3a, roughness: 0.35, metalness: 0.4 });
+    kit.box(0.62, 0.04, 0.36, dk, 2.5, 0.12, -12.3);
+    [-0.22, 0.22].forEach((ox) => kit.cyl(0.07, 0.04, dk, 2.5 + ox, 0.07, -12.3, 0, 0, Math.PI / 2, 12));
+    [-0.29, 0.29].forEach((ox) => kit.box(0.04, 1.1, 0.04, dk, 2.5 + ox, 0.69, -12.45)); kit.box(0.62, 0.04, 0.04, dk, 2.5, 1.22, -12.45);
+    [-0.2, -0.065, 0.065, 0.2].forEach((ox) => { kit.cyl(0.065, 1.0, o2, 2.5 + ox, 0.64, -12.28, 0, 0, 0, 14); kit.cyl(0.025, 0.12, galv, 2.5 + ox, 1.2, -12.28, 0, 0, 0, 8); });
+    kit.box(0.46, 0.72, 0.46, red, 2.5, 0.36, -14.3); kit.box(0.5, 0.05, 0.5, dk, 2.5, 0.745, -14.3);
 
     kit.flush();
 
     // dust drifting in the light
     const DN = mobile ? 140 : 320, dp = new Float32Array(DN * 3);
-    for (let i = 0; i < DN; i++) dp.set([(rnd() - 0.5) * 6, 0.3 + rnd() * (FY - 0.6), -1.2 - rnd() * 12.5], i * 3);
+    for (let i = 0; i < DN; i++) dp.set([(rnd() - 0.5) * 8, 0.3 + rnd() * (FY - 0.6), -1.2 - rnd() * 12.5], i * 3);
     const dg = new THREE.BufferGeometry(); dg.setAttribute("position", new THREE.BufferAttribute(dp, 3));
     inside.dust = new THREE.Points(dg, new THREE.PointsMaterial({ size: 0.02, map: tex(radial([[0, "rgba(255,255,255,1)"], [1, "rgba(255,255,255,0)"]], 32)), color: 0xffeedd, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, fog: false }));
     inside.dust.userData.top = FY - 0.3;
     scene.add(inside.dust);
 
-    // light: a key over the rear doors, a high-bay pool over the middle of the bay, and a soft fill; inside, the
-    // night's blue sky light gives way to the bay's own
+    // light: a key over bay 02's rear doors, high-bay pools down each bay, and a soft fill; inside, the night's blue
+    // sky light gives way to the station's own
     const key = new THREE.SpotLight(0xffe7cc, 0, 14, 0.62, 0.7, 2);
     key.position.set(0, FY - 0.1, -1.6); key.target.position.set(0, 1.5, inside.rearZ); scene.add(key, key.target);
     const pool = new THREE.SpotLight(0xfff1de, 0, 12, 0.95, 0.8, 2);
     pool.position.set(0, FY - 0.1, -9.6); pool.target.position.set(0, 0, -9.8); scene.add(pool, pool.target);
     if (!mobile) [key, pool].forEach((l) => { l.castShadow = true; l.shadow.mapSize.set(1024, 1024); l.shadow.bias = -0.0005; l.shadow.radius = 3; });
+    inside.sidePools = BAYS.filter((b) => b.c).map((b) => {
+      const l = new THREE.SpotLight(0xfff1de, 0, 12, 0.95, 0.8, 2);
+      l.position.set(b.c, FY - 0.1, -8.6 + b.dz); l.target.position.set(b.c, 0, -8.8 + b.dz); scene.add(l, l.target); return l;
+    });
     const fill = new THREE.PointLight(0xd7e0f0, 0, 18, 2); fill.position.set(0, FY, zc); scene.add(fill);
     inside.key = key; inside.pool = pool; inside.fill = fill;
     inside.hemi = scene.children.find((o) => o.isHemisphereLight); inside.moon = scene.children.find((o) => o.isDirectionalLight);
     if (inside.hemi) { inside.hemiOut = inside.hemi.color.clone(); inside.hemiIn = new THREE.Color(0x3a3b3f); }
 
-    // the ambulance's light bar: its glow (the red and blue strobes move onto it once you're inside)
+    // bay 02's light bar: its glow (the red and blue strobes move onto it once you're inside)
     const sprite = (c) => new THREE.Sprite(new THREE.SpriteMaterial({ map: tex(radial([[0, c], [0.25, c.replace(/[\d.]+\)$/, ".35)")], [1, "rgba(0,0,0,0)"]])), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0, fog: false }));
     inside.glows = [sprite("rgba(255,50,50,.95)"), sprite("rgba(70,110,255,.95)")];
     inside.glows.forEach((g) => { g.scale.set(1.3, 1.3, 1); g.visible = false; scene.add(g); });
     lights.red.userData.p0 = lights.red.position.clone(); lights.blue.userData.p0 = lights.blue.position.clone();
+    // everything in here, so none of it is drawn while the door is shut (the strobe glows look after themselves)
+    inside.objs = scene.children.filter((o) => !before.has(o) && !o.isLight && !inside.glows.includes(o));
+    inside.objs.forEach((o) => { o.userData.inside = true; });
+    inside.shown = true;
   }
 
   // the model: Draco-compressed GLB, loaded with three's own r128 loaders (same version as the scene)
+  let gltf = null;
   function loadAmbulance() {
     return loadExtra(EX + "loaders/GLTFLoader.js", () => THREE.GLTFLoader)
       .then(() => loadExtra(EX + "loaders/DRACOLoader.js", () => THREE.DRACOLoader))
       .then(() => new Promise((res, rej) => {
         const dl = new THREE.DRACOLoader(); dl.setDecoderPath(EX + "libs/draco/gltf/");
-        const gl = new THREE.GLTFLoader(); gl.setDRACOLoader(dl);
-        gl.load(MODEL_URL, (g) => { dl.dispose(); res(g.scene); }, undefined, rej);
+        gltf = new THREE.GLTFLoader(); gltf.setDRACOLoader(dl);
+        gltf.load(MODEL_URL, (g) => res(g.scene), undefined, rej);
       }))
-      .catch((e) => { console.warn("[bbc bay] the ambulance didn't load:", e); return null; });
+      .catch((e) => { console.warn("[bbc bay] the ambulance didn't load:", e); if (gltf && gltf.dracoLoader) gltf.dracoLoader.dispose(); return null; });
+  }
+  function loadLod() {
+    return new Promise((res, rej) => gltf.load(LOD_URL, (g) => res(g.scene), undefined, rej))
+      .catch((e) => { console.warn("[bbc bay] the side bays' lighter model didn't load (they keep the full one):", e); return null; })
+      .finally(() => gltf.dracoLoader && gltf.dracoLoader.dispose());
   }
   function placeAmbulance(root) {
     const V = () => new THREE.Vector3(), B = () => new THREE.Box3();
@@ -721,13 +882,29 @@
     // the light bar's corners, up on the rear of the box
     inside.corners = [-1, 1].map((s) => new THREE.Vector3(s < 0 ? bb.min.x + 0.18 : bb.max.x - 0.18, bb.max.y - 0.12, bb.max.z + 0.06));
     inside.glows.forEach((g, i) => { g.position.copy(inside.corners[i]); g.visible = true; });
+    const tag = (o) => { o.userData.inside = true; o.visible = inside.shown; inside.objs.push(o); };
     // a soft contact shadow under it (phones draw no real shadows)
     const all = B().setFromObject(root), sz = all.getSize(V()), c = all.getCenter(V());
     const sc = document.createElement("canvas"); sc.width = sc.height = 128; const sx = sc.getContext("2d"), sg = sx.createRadialGradient(64, 64, 10, 64, 64, 64);
     sg.addColorStop(0, "rgba(0,0,0,.8)"); sg.addColorStop(1, "rgba(0,0,0,0)"); sx.fillStyle = sg; sx.fillRect(0, 0, 128, 128);
     const sh = new THREE.Mesh(new THREE.PlaneGeometry(sz.x * 1.25, sz.z * 1.15), new THREE.MeshBasicMaterial({ color: 0x000000, alphaMap: new THREE.CanvasTexture(sc), transparent: true, depthWrite: false }));
-    sh.rotation.x = -Math.PI / 2; sh.position.set(c.x, 0.008, c.z); scene.add(sh); ground.push(sh);
+    sh.rotation.x = -Math.PI / 2; sh.position.set(c.x, 0.008, c.z); scene.add(sh); ground.push(sh); tag(root); tag(sh);
+    // bays 01 and 03: the same rig again (sharing its geometry and textures), parked a touch off true
+    inside.ambs = [root];
+    BAYS.filter((b) => b.c).forEach((b) => {
+      const r = root.clone(); r.rotation.y += b.yaw; r.position.x += b.c; r.position.z += b.dz; scene.add(r); inside.ambs.push(r);
+      const s2 = sh.clone(); s2.position.x += b.c; s2.position.z += b.dz; scene.add(s2); ground.push(s2);
+      tag(r); tag(s2);
+    });
     inside.amb = root; shadowDirty = true;
+    // they're only ever seen from a distance, so once yours is in they swap to a lighter copy of its geometry (the same
+    // parts on the same textures, with about a third of the triangles). If that doesn't come, they keep the full one
+    loadLod().then((lod) => {
+      if (!lod) return;
+      const geo = {}; lod.traverse((o) => { if (o.isMesh) geo[o.name] = o.geometry; });
+      inside.ambs.slice(1).forEach((r) => r.traverse((o) => { if (o.isMesh && geo[o.name] && !/logo/.test(o.name)) o.geometry = geo[o.name]; }));
+      shadowDirty = true;
+    });
   }
 
   /* ---------- framing: the door and its sign fill the screen ---------- */
@@ -762,7 +939,7 @@
   // where along the door's part of the scroll: the bolts let go, it rolls up (the bay's strip lights stutter on),
   // you walk in up to the ambulance's rear doors, hold on the DNR logo, then the bay dims back behind the logo
   const P_UNLOCK = 0.03, P_UP0 = 0.05, P_UP1 = 0.4, P_LIT0 = 0.12, P_LIT1 = 0.26, P_IN0 = 0.3, P_IN1 = 0.8, P_HOLD = 0.93, P_DIM0 = 0.88, DIM = 0.4;
-  let unlocked = false, clunkAt = -1, lastP = -1, lastNow = 0, seen = true, shadowDirty = true, shadowP = -1, tick = 0;
+  let unlocked = false, clunkAt = -1, lastP = -1, lastNow = 0, seen = true, shadowDirty = true, tick = 0, clockAt = 0;
   // where the camera ends up: square on to the rear doors, far enough back for the logo (and on a phone, its width)
   function endPose() {
     const L = inside.logo || { x: 0, y: 1.7, z: inside.rearZ };
@@ -773,8 +950,8 @@
   }
   if (window.IntersectionObserver) new IntersectionObserver((e) => { seen = e[0].isIntersecting; }).observe(hero);
 
-  function loop(now) {
-    requestAnimationFrame(loop);
+  function loop(now) { requestAnimationFrame(loop); draw(now); }
+  function draw(now) {
     const t = (now - started) / 1000, dt = Math.min(0.05, lastNow ? (now - lastNow) / 1000 : 0.016); lastNow = now;
     const p = clamp(bay.p || 0, 0, 1);
     // past the door the bay stays on behind the logo; once it's only a backdrop, phones draw it every other frame
@@ -795,6 +972,12 @@
     if (inside.key) {
       inside.tube.color.setScalar(0.08 + 0.92 * on); inside.haze.opacity = 0.05 * on;
       inside.key.intensity = 3.4 * on; inside.pool.intensity = 2.6 * on; inside.fill.intensity = 0.55 * on;
+      inside.sidePools.forEach((l) => { l.intensity = 2.2 * on; });
+      inside.fan.rotation.y += dt * 0.9;
+      if (t - clockAt > 5) {   // the clock ticks over with the visitor's own time
+        clockAt = t; const m = new Date().getMinutes();
+        if (m !== inside.clock.m) { inside.clock.m = m; clockDraw(inside.clock.c); inside.clock.t.needsUpdate = true; }
+      }
       inside.dust.material.opacity = 0.6 * on;
       const da = inside.dust.geometry.attributes.position.array, top = inside.dust.userData.top;
       for (let i = 0; i < da.length; i += 3) {
@@ -825,6 +1008,9 @@
     door.position.y = up * (H + 0.3) - clunk;
     slats.forEach((s, i) => { s.position.z = Math.sin(t * 40 + i * 1.7) * 0.004 * rattle; s.rotation.x = Math.sin(t * 31 + i) * 0.01 * rattle; });
     door.visible = up < 0.999;
+    // behind the shut door there's nothing to see, so the station's insides aren't drawn until it starts to lift
+    const shown = up > 0;
+    if (inside.objs && shown !== inside.shown) { inside.shown = shown; inside.objs.forEach((o) => { o.visible = shown; }); if (shown) shadowDirty = true; }
     if (drizzle) { // the drizzle falls, and wraps back to the top
       const a = drizzle.geometry.attributes.position.array, fall = dt * 7;
       for (let i = 0; i < a.length; i += 6) { a[i + 1] -= fall; a[i + 4] -= fall; if (a[i + 1] < 0) { a[i + 1] += 8; a[i + 4] += 8; } }
@@ -844,21 +1030,23 @@
     // the reflections (wet apron outside, sealed floor inside): everything flipped under the ground, drawn at half
     // size, without the ground itself. Phones skip it once they're inside, and the bay floor goes matte instead.
     const doRefl = !!reflRT && (!mobile || camera.position.z > 0.3);
-    if (inside.refl) inside.refl.visible = doRefl;
+    if (inside.refl) inside.refl.visible = doRefl && inside.shown;
     if (doRefl) {
       const db = renderer.getDrawingBufferSize(reflMat.uniforms.uRes.value);
       const rw = Math.max(2, Math.round(db.x / 2)), rh = Math.max(2, Math.round(db.y / 2));
       if (reflRT.width !== rw || reflRT.height !== rh) reflRT.setSize(rw, rh);
       reflMat.uniforms.uTime.value = t;
       ground.forEach((o) => { o.visible = false; });
+      if (mobile && inside.ambs) inside.ambs.forEach((a) => { a.visible = false; });   // phones leave the rigs out of the reflections
       scene.scale.y = -1;
       renderer.setRenderTarget(reflRT); renderer.setClearColor(0x05070c, 1); renderer.clear(); renderer.render(scene, camera);
       renderer.setRenderTarget(null); renderer.setClearColor(0x000000, 0);
       scene.scale.y = 1;
-      ground.forEach((o) => { o.visible = true; });
+      ground.forEach((o) => { o.visible = !o.userData.inside || inside.shown; });
+      if (mobile && inside.ambs) inside.ambs.forEach((a) => { a.visible = inside.shown; });
     }
-    // shadows only need redrawing when something that casts them moves (the door), or the ambulance arrives
-    if (renderer.shadowMap.enabled && (shadowDirty || Math.abs(p - shadowP) > 1e-4)) { renderer.shadowMap.needsUpdate = true; shadowDirty = false; shadowP = p; }
+    // nothing that casts a shadow ever moves (the door and the fan don't cast), so shadows are drawn once the rigs are in
+    if (renderer.shadowMap.enabled && shadowDirty) { renderer.shadowMap.needsUpdate = true; shadowDirty = false; }
     renderer.render(scene, camera);
     wrap.style.opacity = String(lerp(1, DIM, seg(p, P_DIM0, 1)));
     wrap.classList.toggle("bg", p >= P_DIM0 + 0.03);
@@ -895,8 +1083,10 @@
       const ms = Array.isArray(o.material) ? o.material : [o.material];
       if (ms.every((mt) => mt.isMeshStandardMaterial && !mt.transparent)) { o.castShadow = !flat; o.receiveShadow = true; }
     });
+    door.traverse((o) => { o.castShadow = false; });
+    inside.fan.traverse((o) => { o.castShadow = false; });
     amb.then((root) => { if (root) placeAmbulance(root); });
-    bay.debug = () => ({ THREE, scene, camera, inside, renderer });   // for poking at it from the console
+    bay.debug = () => ({ THREE, scene, camera, inside, renderer, draw });   // for poking at it from the console (draw: one frame)
     started = performance.now();
     requestAnimationFrame(loop);
   }
