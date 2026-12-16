@@ -1,4 +1,4 @@
-/* Burnout Badge Co. — Bay 01, with the DNR ambulance parked inside.
+/* Burnout Badge Co. — Station 1: Bay 02's door opens onto the DNR ambulance, with bays 01 and 03 on either side.
    Load this with a plain <script src> placed right after the hero's </section>, ahead of the inline bay door script:
    it builds the bay first, and the inline one then sees .bbc-bay already there and stands down (so if this file
    ever fails to load, the original door still works). */
@@ -52,7 +52,16 @@
   const rnd = (() => { let s = 7; return () => ((s = (s * 16807) % 2147483647) / 2147483647); })();
   const mk = (w, h) => { const c = document.createElement("canvas"); c.width = w; c.height = h; return c; };
   const loadScript = (src) => new Promise((res, rej) => { if (window.THREE) return res(); const s = document.createElement("script"); s.src = src; s.onload = res; s.onerror = rej; document.head.appendChild(s); });
-  const loadExtra = (src, ready) => new Promise((res, rej) => { if (ready()) return res(); const s = document.createElement("script"); s.src = src; s.onload = res; s.onerror = rej; document.head.appendChild(s); });
+  // three's example loaders hang themselves on window.THREE and look it up again every time they run, but other blocks
+  // on the page can load their own copy of three.js over ours (Main has one further down). So run the loader's code
+  // with THREE bound to our copy rather than trusting the global; a plain <script> is the fallback if that's blocked.
+  const loadExtra = (src, name) => (THREE[name] ? Promise.resolve() :
+    fetch(src).then((r) => { if (!r.ok) throw new Error(r.status + " " + src); return r.text(); })
+      .then((code) => { new Function("THREE", code)(THREE); if (!THREE[name]) throw new Error(name + " didn't register"); })
+      .catch((e) => new Promise((res, rej) => {
+        const s = document.createElement("script"); s.src = src; s.onerror = rej;
+        s.onload = () => (THREE[name] ? res() : rej(e)); document.head.appendChild(s);
+      })));
 
   let THREE, renderer, scene, camera, door, slats = [], lamps = [], lights = {}, glowR, glowB, drizzle = null, started = 0, reflRT = null, reflMat = null, mist = [], ground = [];
   // inside the bay: the high-bay lights, the key light on the rear doors, the ambulance's own strobe glows,
@@ -837,8 +846,8 @@
   // the model: Draco-compressed GLB, loaded with three's own r128 loaders (same version as the scene)
   let gltf = null;
   function loadAmbulance() {
-    return loadExtra(EX + "loaders/GLTFLoader.js", () => THREE.GLTFLoader)
-      .then(() => loadExtra(EX + "loaders/DRACOLoader.js", () => THREE.DRACOLoader))
+    return loadExtra(EX + "loaders/GLTFLoader.js", "GLTFLoader")
+      .then(() => loadExtra(EX + "loaders/DRACOLoader.js", "DRACOLoader"))
       .then(() => new Promise((res, rej) => {
         const dl = new THREE.DRACOLoader(); dl.setDecoderPath(EX + "libs/draco/gltf/");
         gltf = new THREE.GLTFLoader(); gltf.setDRACOLoader(dl);
