@@ -1105,10 +1105,11 @@
     const watch = ease(seg(p, P_DRV0 - 0.02, P_DRV1));
     camera.position.z += 1.4 * watch; camera.position.y = lerp(camera.position.y, 1.85, watch);
     camera.lookAt(arc * 0.3, lerp(lerp(base.y - 0.05, E.ty, walk), 1.9, watch), lerp(lerp(-6, E.tz, walk), inside.out ? inside.out.zb - 6 : E.tz, watch));
-    // bay 02's warning lights come on once you're through the door (and go off if you back out again)
+    // bay 02's warning lights come on once you're through the door, and stay on from the hold through the drive out
+    // (the camera eases back toward the doorway to watch it go); they only go off if you back out before then
     if (inside.bar) {
-      const B = inside.bar, cz = camera.position.z;
-      if (!B.on && cz < -0.6) { B.on = true; B.at = t; } else if (B.on && cz > -0.3) B.on = false;
+      const B = inside.bar, cz = camera.position.z, arrived = p >= P_IN1;
+      if (!B.on && (cz < -0.6 || arrived)) { B.on = true; B.at = t; } else if (B.on && cz > -0.3 && !arrived) B.on = false;
       B.group.visible = B.on; B.group.position.z = -dz;
       if (B.on) {
         const c = (t - B.at) % 1.2, k = FLASH.map((at) => pulse(c, at)).concat(0.6);
