@@ -10,6 +10,9 @@ the truck drives out into the night before the company logo animation plays over
 - `models/truck.glb`: the DNR armored truck (Draco-compressed, about 4.4 MB), exported from `armored_truck_v6.blend`
   (helpers and LOD copies dropped, the minigun pose baked, heavy scan parts decimated, textures shrunk to JPEG/PNG).
   Its rear warning lights are drawn over its own `LED_Rear_*` heads.
+- `models/truck_mobile.glb`: what phones load instead (about 1.7 MB): one merged mesh apart from the parts `bay.js`
+  looks up by name, textures at 512 px (1024 for the box and cab), no normal maps. About 41 MB of GPU memory against
+  161 MB for the full truck, which crashed phones when the door opened. Phones skip the LOD file.
 - `models/truck_lod.glb`: a lighter, geometry-only copy of it (about 700 KB, roughly half the triangles)
   for the side bays. Same parts and transforms, so they keep the full model's textures; if it fails to load, the
   side bays just keep the full model.

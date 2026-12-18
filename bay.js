@@ -19,6 +19,8 @@
   const HERE = (document.currentScript && document.currentScript.src) || "https://mikewarn.github.io/bay-scene/bay.js";
   const MODEL_URL = new URL("models/truck.glb", HERE).href;
   const LOD_URL = new URL("models/truck_lod.glb", HERE).href;   // the same rig, lighter, for the side bays
+  // phones get their own copy: one merged mesh, small textures, no normal maps (the full one runs them out of memory)
+  const MOBILE_URL = new URL("models/truck_mobile.glb", HERE).href;
   const EX = "https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/";
 
   { // once you're inside, the bay stays on as a dimmed backdrop behind the logo and tagline
@@ -877,7 +879,7 @@
       .then(() => new Promise((res, rej) => {
         const dl = new THREE.DRACOLoader(); dl.setDecoderPath(EX + "libs/draco/gltf/");
         gltf = new THREE.GLTFLoader(); gltf.setDRACOLoader(dl);
-        gltf.load(MODEL_URL, (g) => res(g.scene), undefined, rej);
+        gltf.load(mobile ? MOBILE_URL : MODEL_URL, (g) => res(g.scene), undefined, rej);
       }))
       .catch((e) => { console.warn("[bbc bay] the ambulance didn't load:", e); if (gltf && gltf.dracoLoader) gltf.dracoLoader.dispose(); return null; });
   }
@@ -970,7 +972,8 @@
     inside.drive = { root, sh, z0: root.position.z, sz0: sh.position.z, head, hz: head.position.z, tz: head.target.position.z, d: 0 };
     // they're only ever seen from a distance, so once yours is in they swap to a lighter copy of its geometry (the same
     // parts on the same textures, with about a third of the triangles). If that doesn't come, they keep the full one
-    loadLod().then((lod) => {
+    // (phones skip this: their copy is already the light one)
+    (mobile ? (gltf.dracoLoader && gltf.dracoLoader.dispose(), Promise.resolve(null)) : loadLod()).then((lod) => {
       if (!lod) return;
       const geo = {}; lod.traverse((o) => { if (o.isMesh) geo[o.name] = o.geometry; });
       inside.ambs.slice(1).forEach((r) => r.traverse((o) => { if (o.isMesh && geo[o.name] && !/logo|DNR|Decal/i.test(o.name)) o.geometry = geo[o.name]; }));
