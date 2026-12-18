@@ -54,6 +54,23 @@
   const lerp = (a, b, k) => a + (b - a) * k;
   const rnd = (() => { let s = 7; return () => ((s = (s * 16807) % 2147483647) / 2147483647); })();
   const mk = (w, h) => { const c = document.createElement("canvas"); c.width = w; c.height = h; return c; };
+  // Phones: every painted canvas is still drawn full size, but goes to the GPU no bigger than CAP px a side, and once a
+  // texture is on the GPU its pixels in page memory are let go (phones count both; the full set, about 170 MB, all
+  // going up at once as the door opened, is what crashed them). LIVE: textures that get redrawn, so keep their pixels.
+  const CAP = mobile ? ((navigator.deviceMemory || 4) <= 2 ? 256 : 512) : 1e9, LIVE = new WeakSet(), warm = [];
+  const fit = (c) => {
+    if (!c || !c.width || Math.max(c.width, c.height) <= CAP) return c;
+    const k = CAP / Math.max(c.width, c.height), s = mk(Math.max(1, Math.round(c.width * k)), Math.max(1, Math.round(c.height * k)));
+    const x = s.getContext("2d"); x.imageSmoothingQuality = "high"; x.drawImage(c, 0, 0, s.width, s.height); return s;
+  };
+  const lean = (t) => {
+    if (mobile && t && !t.onUpdate) {
+      t.onUpdate = () => { const im = t.image; if (im && !LIVE.has(t) && (im.getContext || im.src || im.close)) t.image = { width: im.width, height: im.height }; };
+      warm.push(t);   // and they're sent up a couple a frame from the start, not all at once when the door opens
+    }
+    return t;
+  };
+  const ctex = (c) => lean(new THREE.CanvasTexture(fit(c)));
   const loadScript = (src) => new Promise((res, rej) => { if (window.THREE) return res(); const s = document.createElement("script"); s.src = src; s.onload = res; s.onerror = rej; document.head.appendChild(s); });
   // three's example loaders hang themselves on window.THREE and look it up again every time they run, but other blocks
   // on the page can load their own copy of three.js over ours (Main has one further down). So run the loader's code
@@ -225,7 +242,7 @@
   const S = 5.0, BAYX = [-S, 0, S], XE = 12;
   const BAYS = [{ c: -S, dz: -0.35, yaw: 0.012, n: "01" }, { c: 0, dz: 0, yaw: 0, n: "02" }, { c: S, dz: 0.25, yaw: -0.008, n: "03" }];
   function build() {
-    const tex = (c, srgb = true, rep) => { const t = new THREE.CanvasTexture(c); if (srgb) t.encoding = THREE.sRGBEncoding; t.anisotropy = 4; if (rep) { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(rep[0], rep[1]); } return t; };
+    const tex = (c, srgb = true, rep) => { const t = ctex(c); if (srgb) t.encoding = THREE.sRGBEncoding; t.anisotropy = 4; if (rep) { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(rep[0], rep[1]); } return t; };
     const std = (o) => new THREE.MeshStandardMaterial(Object.assign({ roughness: 0.85, metalness: 0 }, o));
     const box = (w, h, d, m, x, y, z, par) => { const o = new THREE.Mesh(...frontOnly(new THREE.BoxGeometry(w, h, d), m)); o.position.set(x, y, z); (par || scene).add(o); return o; };
     const plane = (w, h, m, x, y, z, par) => { const o = new THREE.Mesh(new THREE.PlaneGeometry(w, h), m); o.position.set(x, y, z); (par || scene).add(o); return o; };
@@ -234,7 +251,7 @@
     // the station front: one wall with an opening for each bay. Its outline runs up and round each doorway, so the
     // jambs and heads come with it, and the block coursing (laid out in metres) runs on unbroken across the piers
     const wc = wallCanvas();
-    const wr = (src) => { const t = new THREE.CanvasTexture(src); if (src === wc) t.encoding = THREE.sRGBEncoding; t.anisotropy = 4; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(1 / 3.2, 1 / 1.6); return t; };
+    const wr = (src) => { const t = ctex(src); if (src === wc) t.encoding = THREE.sRGBEncoding; t.anisotropy = 4; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(1 / 3.2, 1 / 1.6); return t; };
     const outline = [new THREE.Vector2(-XE, 0)];
     BAYX.forEach((bc) => outline.push(new THREE.Vector2(bc - W / 2, 0), new THREE.Vector2(bc - W / 2, H), new THREE.Vector2(bc + W / 2, H), new THREE.Vector2(bc + W / 2, 0)));
     outline.push(new THREE.Vector2(XE, 0), new THREE.Vector2(XE, 10), new THREE.Vector2(-XE, 10));
@@ -586,7 +603,7 @@
   // exhaust extraction and shore-power reels for each rig; a stretcher, cones, a wet-floor sign and an oxygen cart in
   // the aisles; and on the back wall the unit status board and a clock.
   function buildInside() {
-    const tex = (c, srgb = true, rep) => { const t = new THREE.CanvasTexture(c); if (srgb) t.encoding = THREE.sRGBEncoding; t.anisotropy = 4; if (rep) { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(rep[0], rep[1]); } return t; };
+    const tex = (c, srgb = true, rep) => { const t = ctex(c); if (srgb) t.encoding = THREE.sRGBEncoding; t.anisotropy = 4; if (rep) { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(rep[0], rep[1]); } return t; };
     const std = (o) => new THREE.MeshStandardMaterial(Object.assign({ roughness: 0.85, metalness: 0, envMapIntensity: 0.55 }, o));   // the night sky's reflections, turned down indoors
     const add = (m) => new THREE.MeshBasicMaterial(Object.assign({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false }, m));
     const mesh = (g, m, x, y, z) => { const o = new THREE.Mesh(g, m); o.position.set(x, y, z); scene.add(o); return o; };
@@ -736,7 +753,7 @@
     const btn = [std({ color: 0x1f9d46, roughness: 0.4 }), std({ color: 0xc0262b, roughness: 0.4 }), std({ color: 0x111111, roughness: 0.4 })];
     const cap = () => new THREE.SphereGeometry(0.12, 20, 8, 0, Math.PI * 2, 0, Math.PI / 2);
     // bay 02's door, the light under it and its signal are its own, since that door goes up
-    const own = (m, maps) => { const c = m.clone(); (maps || []).forEach((k) => { c[k] = m[k].clone(); c[k].needsUpdate = true; }); return c; };
+    const own = (m, maps) => { const c = m.clone(); (maps || []).forEach((k) => { c[k] = lean(m[k].clone()); c[k].needsUpdate = true; }); return c; };
     const bd2 = own(bdMat, ["map", "bumpMap", "emissiveMap"]), leak2 = own(leakM), sigR = own(lit), sigG = new THREE.MeshBasicMaterial({ color: 0x0f3a1c, toneMapped: false });
     BAYS.forEach((b) => {
       const mine = b.c === 0;
@@ -788,7 +805,7 @@
     plane(1.1, 0.645, new THREE.MeshBasicMaterial({ map: tex(statusCanvas()), toneMapped: false }), -endX, 3.55, zb + 0.056);
     plane(1.7, 1.1, add({ map: tex(radial([[0, "rgba(120,170,255,.4)"], [1, "rgba(120,170,255,0)"]])), opacity: 0.35 }), -endX, 3.55, zb + 0.06);
     const ck = mk(128, 128); clockDraw(ck);
-    const ckT = tex(ck); inside.clock = { c: ck, t: ckT, m: new Date().getMinutes() };
+    const ckT = tex(ck); LIVE.add(ckT); inside.clock = { c: ck, t: ckT, m: new Date().getMinutes() };
     kit.cyl(0.22, 0.05, dk, endX, 3.6, zb + 0.025, Math.PI / 2, 0, 0, 28);
     plane(0.4, 0.4, std({ map: ckT, transparent: true, roughness: 0.4 }), endX, 3.6, zb + 0.052);
     kit.cyl(0.085, 0.5, red, -HW + 0.35, 0.85, zb + 0.12, 0, 0, 0, 16); kit.cyl(0.04, 0.12, dk, -HW + 0.35, 1.16, zb + 0.12, 0, 0, 0, 10);
@@ -910,6 +927,7 @@
       o.castShadow = o.receiveShadow = !mobile;
       const m = o.material;
       if (m.map) m.map.anisotropy = 4;
+      ["map", "normalMap", "roughnessMap", "metalnessMap", "emissiveMap", "aoMap", "alphaMap"].forEach((k) => lean(m[k]));
       m.envMapIntensity = 0.55;
       if (m.transparent) {   // decals and lenses: cut out rather than blended, so they sort cleanly; decals also pull forward
         m.transparent = false; m.depthWrite = true; m.alphaTest = 0.4;
@@ -927,7 +945,7 @@
     const bs = bb.getSize(V()), cx = bb.min.x + 0.5 * bs.x;
     const lensC = mk(64, 48), lx = lensC.getContext("2d");
     lx.shadowColor = "#fff"; lx.shadowBlur = 7; lx.fillStyle = "#fff"; lx.fillRect(9, 8, 46, 32);
-    const lensT = new THREE.CanvasTexture(lensC), haloT = new THREE.CanvasTexture(radial([[0, "rgba(255,255,255,1)"], [0.18, "rgba(255,255,255,.5)"], [1, "rgba(255,255,255,0)"]]));
+    const lensT = ctex(lensC), haloT = ctex(radial([[0, "rgba(255,255,255,1)"], [0.18, "rgba(255,255,255,.5)"], [1, "rgba(255,255,255,0)"]]));
     const lin = (h) => new THREE.Color(h).convertSRGBToLinear();   // colours are given as on screen
     // the lens face is painted over with its light (so a red stays red, not blown out to orange), the halo adds to the scene
     const glowOf = (Kind, map, color, face) => new Kind({ map, color: lin(color), transparent: true, depthWrite: false, blending: face ? THREE.NormalBlending : THREE.AdditiveBlending, opacity: 0, fog: false, toneMapped: false });
@@ -956,7 +974,7 @@
     const all = B().setFromObject(root), sz = all.getSize(V()), c = all.getCenter(V());
     const sc = document.createElement("canvas"); sc.width = sc.height = 128; const sx = sc.getContext("2d"), sg = sx.createRadialGradient(64, 64, 10, 64, 64, 64);
     sg.addColorStop(0, "rgba(0,0,0,.8)"); sg.addColorStop(1, "rgba(0,0,0,0)"); sx.fillStyle = sg; sx.fillRect(0, 0, 128, 128);
-    const sh = new THREE.Mesh(new THREE.PlaneGeometry(sz.x * 1.25, sz.z * 1.15), new THREE.MeshBasicMaterial({ color: 0x000000, alphaMap: new THREE.CanvasTexture(sc), transparent: true, depthWrite: false }));
+    const sh = new THREE.Mesh(new THREE.PlaneGeometry(sz.x * 1.25, sz.z * 1.15), new THREE.MeshBasicMaterial({ color: 0x000000, alphaMap: ctex(sc), transparent: true, depthWrite: false }));
     sh.rotation.x = -Math.PI / 2; sh.position.set(c.x, 0.008, c.z); scene.add(sh); ground.push(sh); tag(root); tag(sh);
     // bays 01 and 03: the same rig again (sharing its geometry and textures), parked a touch off true
     inside.ambs = [root];
@@ -1029,7 +1047,11 @@
   }
   if (window.IntersectionObserver) new IntersectionObserver((e) => { seen = e[0].isIntersecting; }).observe(hero);
 
-  function loop(now) { requestAnimationFrame(loop); draw(now); }
+  function loop(now) {
+    requestAnimationFrame(loop);
+    for (let i = 0; i < 2 && warm.length; i++) renderer.initTexture(warm.shift());   // phones: textures up a couple a frame
+    draw(now);
+  }
   function draw(now) {
     const t = (now - started) / 1000, dt = Math.min(0.05, lastNow ? (now - lastNow) / 1000 : 0.016); lastNow = now;
     const p = clamp(bay.p || 0, 0, 1);

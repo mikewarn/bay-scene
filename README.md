@@ -12,7 +12,13 @@ the truck drives out into the night before the company logo animation plays over
   Its rear warning lights are drawn over its own `LED_Rear_*` heads.
 - `models/truck_mobile.glb`: what phones load instead (about 1.7 MB): one merged mesh apart from the parts `bay.js`
   looks up by name, textures at 512 px (1024 for the box and cab), no normal maps. About 41 MB of GPU memory against
-  161 MB for the full truck, which crashed phones when the door opened. Phones skip the LOD file.
+  161 MB for the full truck. Phones skip the LOD file.
+
+On phones `bay.js` also hands its own painted canvases (walls, doors, concrete, signs) to the GPU at no more than 512 px
+a side (256 on phones reporting 2 GB of memory or less), lets go of each texture's pixels once it's on the GPU (except
+the clock, which redraws), and sends textures up a couple a frame from the start instead of all at once as the door
+opens. That took a phone's texture load from about 170 MB to about 50 MB; the full set going up at once is what crashed
+phones.
 - `models/truck_lod.glb`: a lighter, geometry-only copy of it (about 700 KB, roughly half the triangles)
   for the side bays. Same parts and transforms, so they keep the full model's textures; if it fails to load, the
   side bays just keep the full model.
