@@ -16,6 +16,28 @@
   window.__bbcBayShare = 1.6;
   window.__bbcBayEnd = "+=420%";
 
+  { // The hero script lifts its code block to the very top of the page (so the station wall runs up behind the site
+    // header), but only when the gap above the block is under one screen tall. Squarespace's phone layout puts the
+    // block about 870-890 px down, more than a phone's screen, so on phones the lift was skipped and the page opened on
+    // empty section background. Lift it here too, whatever the gap, each time ScrollTrigger re-measures (hooked in
+    // after the hero script's own, so this one has the last word).
+    const lift = () => {
+      const box = hero.closest(".sqs-block-content"), sec = hero.closest(".page-section");
+      if (!box || !sec) return;
+      box.style.marginTop = "0px";
+      const gap = box.getBoundingClientRect().top - sec.getBoundingClientRect().top;
+      if (gap > 0 && gap < sec.offsetHeight) box.style.marginTop = -gap + "px";
+    };
+    let tries = 0;
+    const hook = () => {
+      const ST = window.ScrollTrigger;
+      if (!ST || !ST.getAll().some((t) => t.trigger === hero)) { if (++tries < 150) setTimeout(hook, 100); return; }
+      ST.addEventListener("refreshInit", lift);
+      lift(); ST.refresh();
+    };
+    hook();
+  }
+
   const HERE = (document.currentScript && document.currentScript.src) || "https://mikewarn.github.io/bay-scene/bay.js";
   const MODEL_URL = new URL("models/truck.glb", HERE).href;
   const LOD_URL = new URL("models/truck_lod.glb", HERE).href;   // the same rig, lighter, for the side bays

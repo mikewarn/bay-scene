@@ -27,3 +27,7 @@ Served from GitHub Pages: https://mikewarn.github.io/bay-scene/bay.js
 
 The previous ambulance (`models/ambulance.glb`, `models/ambulance_lod.glb`) is still in the repo: point `MODEL_URL` and
 `LOD_URL` in `bay.js` back at those files to bring it back.
+
+`bay.js` also lifts the hero's code block to the top of the page whatever the gap above it. The hero script only does
+this when the gap is under one screen tall, and Squarespace's phone layout puts the block about 880 px down, so phones
+opened on empty space above the door.
