@@ -1,4 +1,4 @@
-/* Burnout Badge Co. — Station 1: Bay 02's door opens onto the DNR ambulance, with bays 01 and 03 on either side.
+/* Burnout Badge Co. — Station 1: Bay 02's door opens onto the DNR armored truck (it took the ambulance's place), with bays 01 and 03 on either side.
    Load this with a plain <script src> placed right after the hero's </section>, ahead of the inline bay door script:
    it builds the bay first, and the inline one then sees .bbc-bay already there and stands down (so if this file
    ever fails to load, the original door still works). */
@@ -17,8 +17,8 @@
   window.__bbcBayEnd = "+=420%";
 
   const HERE = (document.currentScript && document.currentScript.src) || "https://mikewarn.github.io/bay-scene/bay.js";
-  const MODEL_URL = new URL("models/ambulance.glb", HERE).href;
-  const LOD_URL = new URL("models/ambulance_lod.glb", HERE).href;   // the same rig, lighter, for the side bays
+  const MODEL_URL = new URL("models/truck.glb", HERE).href;
+  const LOD_URL = new URL("models/truck_lod.glb", HERE).href;   // the same rig, lighter, for the side bays
   const EX = "https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/";
 
   { // once you're inside, the bay stays on as a dimmed backdrop behind the logo and tagline
@@ -888,16 +888,17 @@
   }
   function placeAmbulance(root) {
     const V = () => new THREE.Vector3(), B = () => new THREE.Box3();
+    const DECAL = /dnr_logo|Vinyl_DNR|Decal_/i;   // the decal materials (the lenses are see-through too, but aren't decals)
     // the DNR decals sit right on the bodywork: lift each one a hair off its panel so it always draws on top
     root.traverse((o) => {
-      if (!o.isMesh || !/dnr_logo/i.test(o.material.name || "") || !o.geometry.attributes.normal) return;
+      if (!o.isMesh || !DECAL.test(o.material.name || "") || !o.geometry.attributes.normal) return;
       const n = V().fromBufferAttribute(o.geometry.attributes.normal, 0).applyQuaternion(o.quaternion).normalize();
       o.position.addScaledVector(n, 0.0025);
     });
     root.rotation.y = -Math.PI / 2;                    // its rear (+X in Blender) turns to face the door
     root.updateMatrixWorld(true);
     let b = B().setFromObject(root);
-    root.scale.setScalar(2.85 / b.getSize(V()).y);     // about 2.85 m to the top of the light bar
+    root.scale.setScalar(1);                           // the truck comes in at real size (metres)
     root.updateMatrixWorld(true);
     b = B().setFromObject(root);
     root.position.set(-(b.min.x + b.max.x) / 2, -b.min.y, inside.rearZ - b.max.z);
@@ -908,17 +909,20 @@
       const m = o.material;
       if (m.map) m.map.anisotropy = 4;
       m.envMapIntensity = 0.55;
-      if (m.transparent) { m.transparent = false; m.depthWrite = true; m.alphaTest = 0.4; m.polygonOffset = true; m.polygonOffsetFactor = -2; }   // the DNR decals
+      if (m.transparent) {   // decals and lenses: cut out rather than blended, so they sort cleanly; decals also pull forward
+        m.transparent = false; m.depthWrite = true; m.alphaTest = 0.4;
+        if (DECAL.test(m.name || "")) { m.polygonOffset = true; m.polygonOffsetFactor = -2; }
+      }
     });
     scene.add(root);
-    const logo = root.getObjectByName("v2_logo_rear"), body = root.getObjectByName("v2_box") || root;
+    const logo = root.getObjectByName("DEC_DNR_Vinyl_Rear"), body = root.getObjectByName("BOX_Body_legacy") || root;
     const bb = B().setFromObject(body), lb = logo ? B().setFromObject(logo) : null;
     inside.logo = lb ? lb.getCenter(V()) : new THREE.Vector3(0, bb.min.y + (bb.max.y - bb.min.y) * 0.55, bb.max.z);
-    // its warning lights, over the lenses painted on the rear of the box (measured off its texture, as fractions of the
-    // box): the top row is white, red, white, red, white, and each corner stack has a red warning light on top. The
-    // amber and clear lenses under those are its turn and reversing lights, so they stay dark; the little red bars
-    // under the stacks are tail lights, on steady. Each flashes in its own colour, and only once you're inside.
-    const bs = bb.getSize(V()), lz = bb.max.z - 0.263 * (bs.y / 2.695) + 0.008;
+    // its warning lights, laid over the truck's own rear LED heads (LED_Rear_01..18): the top row is white, red, white,
+    // red, white; each corner stack has a red warning light on top, then amber (turn) and white (reversing), which stay
+    // dark; the small reds along the roof edge and the bars down low are markers and tail lights, on steady. Each flashes
+    // in its own colour, and only once you're inside.
+    const bs = bb.getSize(V()), cx = bb.min.x + 0.5 * bs.x;
     const lensC = mk(64, 48), lx = lensC.getContext("2d");
     lx.shadowColor = "#fff"; lx.shadowBlur = 7; lx.fillStyle = "#fff"; lx.fillRect(9, 8, 46, 32);
     const lensT = new THREE.CanvasTexture(lensC), haloT = new THREE.CanvasTexture(radial([[0, "rgba(255,255,255,1)"], [0.18, "rgba(255,255,255,.5)"], [1, "rgba(255,255,255,0)"]]));
@@ -926,16 +930,18 @@
     // the lens face is painted over with its light (so a red stays red, not blown out to orange), the halo adds to the scene
     const glowOf = (Kind, map, color, face) => new Kind({ map, color: lin(color), transparent: true, depthWrite: false, blending: face ? THREE.NormalBlending : THREE.AdditiveBlending, opacity: 0, fog: false, toneMapped: false });
     const WHITE = 0xeef3ff, RED = 0xff2414, group = new THREE.Group(), lenses = [];
-    // [x, y, width, height (fractions of the box), colour, which flash: 0 left reds, 1 right reds, 2 whites, 3 tail]
-    [[0.1347, 0.9249, 0.099, 0.0668, WHITE, 2], [0.3369, 0.9249, 0.099, 0.0668, RED, 0], [0.5, 0.9249, 0.099, 0.0668, WHITE, 2],
-      [0.6631, 0.9249, 0.099, 0.0668, RED, 1], [0.8653, 0.9249, 0.099, 0.0668, WHITE, 2],
-      [0.1041, 0.5519, 0.0825, 0.0557, RED, 0], [0.8959, 0.5519, 0.0825, 0.0557, RED, 1],
-      [0.1041, 0.3432, 0.0576, 0.0167, RED, 3], [0.8959, 0.3432, 0.0576, 0.0167, RED, 3]].forEach(([fx, fy, fw, fh, color, g]) => {
-      const x = bb.min.x + fx * bs.x, y = bb.min.y + fy * bs.y;
-      const lens = new THREE.Mesh(new THREE.PlaneGeometry(fw * bs.x * 1.3, fh * bs.y * 1.3), glowOf(THREE.MeshBasicMaterial, lensT, color, true));
-      lens.position.set(x, y, lz); group.add(lens);
+    let lz = bb.max.z;
+    root.traverse((o) => {
+      const mt = /^LED_Rear_(\d+)_(Red|White|Amber)$/.exec(o.name);
+      if (!mt || mt[2] === "Amber") return;
+      const lb2 = B().setFromObject(o), c2 = lb2.getCenter(V()), s2 = lb2.getSize(V()), n = +mt[1];
+      // which flash: 0 left reds, 1 right reds, 2 whites, 3 steady (markers and tails)
+      const g = n >= 12 ? 3 : mt[2] === "White" ? 2 : (c2.x < cx ? 0 : 1), color = mt[2] === "White" ? WHITE : RED;
+      if (mt[2] === "White" && n > 5) return;      // the stacks' bottom whites are reversing lights
+      const lens = new THREE.Mesh(new THREE.PlaneGeometry(s2.x * 1.1, s2.y * 1.1), glowOf(THREE.MeshBasicMaterial, lensT, color, true));
+      lens.position.set(c2.x, c2.y, lb2.max.z + 0.006); group.add(lens); lz = Math.max(lz, lb2.max.z);
       let halo = null;
-      if (g < 3) { halo = new THREE.Sprite(glowOf(THREE.SpriteMaterial, haloT, color)); halo.scale.setScalar(fw * bs.x * 3.4); halo.position.set(x, y, lz + 0.05); group.add(halo); }
+      if (g < 3) { halo = new THREE.Sprite(glowOf(THREE.SpriteMaterial, haloT, color)); halo.scale.setScalar(s2.x * 3.4); halo.position.set(c2.x, c2.y, lb2.max.z + 0.05); group.add(halo); }
       lenses.push({ lens, halo, g });
     });
     // and the light they throw: red from whichever side is flashing, white from the middle
@@ -967,7 +973,7 @@
     loadLod().then((lod) => {
       if (!lod) return;
       const geo = {}; lod.traverse((o) => { if (o.isMesh) geo[o.name] = o.geometry; });
-      inside.ambs.slice(1).forEach((r) => r.traverse((o) => { if (o.isMesh && geo[o.name] && !/logo/.test(o.name)) o.geometry = geo[o.name]; }));
+      inside.ambs.slice(1).forEach((r) => r.traverse((o) => { if (o.isMesh && geo[o.name] && !/logo|DNR|Decal/i.test(o.name)) o.geometry = geo[o.name]; }));
       shadowDirty = true;
     });
   }
